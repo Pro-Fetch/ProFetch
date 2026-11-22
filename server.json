@@ -1,0 +1,38 @@
+{
+  "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+  "name": "io.github.shuhratbek856-sudo/pro-fetch",
+  "description": "771 MCP tools: fetch, crawl, deep research, GitHub, databases — one stdio server, no account.",
+  "repository": {
+    "url": "https://github.com/Pro-Fetch/ProFetch",
+    "source": "github"
+  },
+  "homepage": "https://github.com/Pro-Fetch/ProFetch#readme",
+  "license": "MIT",
+  "version": "1.2.0",
+  "packages": [
+    {
+      "registryType": "npm",
+      "identifier": "@pro-fetch/mcp",
+      "version": "1.2.0",
+      "transport": {
+        "type": "stdio"
+      },
+      "environmentVariables": [
+        {
+          "name": "SEARCH_API_KEY",
+          "description": "Optional Serper key for general web search. Without it the search chain runs keyless verticals only.",
+          "isRequired": false,
+          "isSecret": true,
+          "format": "string"
+        },
+        {
+          "name": "GITHUB_TOKEN",
+          "description": "Optional GitHub token for the github tools; unauthenticated rate limits are lower.",
+          "isRequired": false,
+          "isSecret": true,
+          "format": "string"
+        }
+      ]
+    }
+  ]
+}
