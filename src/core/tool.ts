@@ -1005,6 +1005,34 @@ export function usageStats(): Record<string, number> {
   return Object.fromEntries(usage);
 }
 
+/**
+ * The `error.code` field as the declared output schema demands it: a non-empty string, or nothing.
+ *
+ * `message` learned this lesson before `code` did (tests/structured-error.test.ts): when a field reaches a
+ * client with a type the tool's own outputSchema forbids, the caller does not get "the tool failed" — it
+ * gets `Structured content does not match the tool's output schema`, and the actual reason disappears.
+ * Node and this repository's HTTP layer both put non-strings in `code` (numeric errno values, numeric
+ * statuses), so the coercion belongs at the boundary rather than at every throw site that would have to
+ * remember it. Measured: `pro_fetch_download_file` on a GitHub release asset produced exactly that
+ * schema failure, which is how this was found.
+ *
+ * What the value should be, in priority order: the error's own string `code` (`ENOENT`, `ECONNRESET`),
+ * then the error's name when it says more than `Error`. Measured on the way here:
+ * `pro_fetch_download_file` on a GitHub release asset failed as `AbortError` with `code = 20` — the
+ * DOMException number for an abort. Turning that into the string `"20"` would have been schema-legal and
+ * still unreadable, so `AbortError` wins. `PolicyError` keeps the name the tools have always reported for
+ * a refusal, which is also what the metadata block uses, so the two cannot disagree.
+ */
+export function errorCodeOf(error: unknown): string {
+  const err = error as { code?: unknown; name?: string } | undefined;
+  const raw = err?.code;
+  if (typeof raw === 'string' && raw.trim()) return raw.trim();
+  if (err?.name === 'PolicyError') return 'POLICY_BLOCKED';
+  if (typeof err?.name === 'string' && err.name && err.name !== 'Error') return err.name;
+  if (typeof raw === 'number' && Number.isFinite(raw)) return String(raw);
+  return '';
+}
+
 export function sanitizeToolError(error: unknown, input: Record<string, unknown>): string {
   let message = error instanceof Error ? error.message : String(error);
   const secrets: string[] = [];
@@ -1157,9 +1185,9 @@ export async function dispatch(name: string, input: Record<string, unknown> = {}
     const metadata = extended?.executionMetadata ?? {
       tool: name,
       status: 'error',
-      errorCode:
-        extended?.code ??
-        (err instanceof Error && err.name === 'PolicyError' ? 'POLICY_BLOCKED' : 'TOOL_EXECUTION_ERROR'),
+      // One expression for both places that report a code, so the envelope and the metadata block cannot
+      // disagree about why the call failed.
+      errorCode: errorCodeOf(err) || 'TOOL_EXECUTION_ERROR',
       retryable: extended?.retryable ?? false,
     };
     log('ERR ' + name + ' ' + msg);
@@ -1170,7 +1198,7 @@ export async function dispatch(name: string, input: Record<string, unknown> = {}
         ok: false,
         data: null,
         error: {
-          code: extended?.code ?? 'TOOL_EXECUTION_ERROR',
+          code: errorCodeOf(err) || 'TOOL_EXECUTION_ERROR',
           message: msg,
           retryable: extended?.retryable ?? false,
         },

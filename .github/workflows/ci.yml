@@ -36,11 +36,26 @@ jobs:
           cache: npm
 
       - name: Install dependencies
-        # Strict on purpose: the prebuilt native binaries (`better-sqlite3`, `sharp`,
-        # `@napi-rs/canvas`) exist for ubuntu and Windows, so a failed install is a real problem,
-        # not flakiness. Letting it fail here keeps the cause visible instead of producing confusing
-        # downstream failures in type-check, build or tests against a half-installed tree.
+        # Strict on purpose: a failed install is a real problem, not flakiness. Letting it fail here keeps
+        # the cause visible instead of producing confusing downstream failures in type-check, build or
+        # tests against a half-installed tree.
+        #
+        # What this does NOT catch, measured on run 44774208976: `better-sqlite3` is an optional
+        # dependency, and npm is allowed to skip optional packages quietly. `npm ci` exited 0 while the
+        # tests then failed with `Cannot find module 'better-sqlite3'` — so the step below states the
+        # driver's actual state instead of leaving it to be inferred from forty annotations.
         run: npm ci
+
+      - name: Report the optional native drivers
+        shell: bash
+        run: |
+          echo "node: $(node --version)  os: $(uname -s)"
+          npm ls better-sqlite3 || echo "DRIVER_STATE: npm ls could not find better-sqlite3"
+          node -e "console.log('DRIVER_STATE: resolved at', require.resolve('better-sqlite3'))" \
+            || echo "DRIVER_STATE: require.resolve failed — the optional dependency is absent on this runner"
+          for m in sharp @napi-rs/canvas; do
+            node -e "require('$m'); console.log('$m: present')" 2>/dev/null || echo "$m: absent (optional)"
+          done
 
       - name: Dependency audit (production)
         # Gates the dependencies that actually ship in the published package: a HIGH or CRITICAL in the

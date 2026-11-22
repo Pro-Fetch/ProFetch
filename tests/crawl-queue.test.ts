@@ -70,7 +70,7 @@ afterAll(async () => {
   if (dir) await rm(dir, { recursive: true, force: true });
 });
 
-describe('the queue file is not the operator’s own', () => {
+describe.skipIf(!available)('the queue file is not the operator’s own', () => {
   it('points at the temporary database the suite set', async () => {
     const body = payload(await status({}));
     expect(body.file).toBe(join(dir, 'queue.sqlite'));
@@ -79,7 +79,7 @@ describe('the queue file is not the operator’s own', () => {
   });
 });
 
-describe('enqueue', () => {
+describe.skipIf(!available)('enqueue', () => {
   it('counts what it added, what it already had, and what it refused', async () => {
     const body = payload(
       await job({
@@ -117,7 +117,7 @@ describe('enqueue', () => {
   });
 });
 
-describe('claims', () => {
+describe.skipIf(!available)('claims', () => {
   it('hands out a row as claimed work, not as work still pending', async () => {
     await job({ action: 'enqueue', urls: ['https://claim.example/one'] });
     const first = payload(await job({ action: 'next', limit: 50 }));
@@ -157,7 +157,7 @@ describe('claims', () => {
   });
 });
 
-describe('results and content dedupe', () => {
+describe.skipIf(!available)('results and content dedupe', () => {
   it('marks a read done, then recognises the same document at another address', async () => {
     await job({ action: 'enqueue', urls: ['https://dup.example/original', 'https://dup.example/copy'] });
     const first = payload(
@@ -197,7 +197,7 @@ describe('results and content dedupe', () => {
   });
 });
 
-describe('read-only mode reaches the queue too', () => {
+describe.skipIf(!available)('read-only mode reaches the queue too', () => {
   it('refuses to hand out work it cannot let anyone finish, and still answers questions', async () => {
     process.env.PRO_FETCH_READ_ONLY = 'true';
     const enqueue = await job({ action: 'enqueue', urls: ['https://ro.example/x'] });

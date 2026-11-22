@@ -8,7 +8,13 @@ import '../src/loader.js';
 import { callTool } from '../src/router.js';
 import { closeGtfsDb, parseGtfsTime } from '../src/tools/gtfs/_gtfs.js';
 import { hostReachable } from './helpers/liveGate.js';
-import { skipBlockWithout } from './helpers/env-guard.js';
+import { moduleAvailable, skipBlockWithout } from './helpers/env-guard.js';
+
+// Two things have to be present for this file to mean anything: the host, and the optional SQLite driver
+// every gtfs answer is stored in. Both are declared when absent — an undeclared skip is a failure to the
+// runner, and a printed ENV_SKIP with tests that still run is worse than either.
+const sqlite = moduleAvailable('better-sqlite3');
+if (!sqlite.ok) skipBlockWithout('tests/gtfs-live-feed.test.ts', 'better-sqlite3', sqlite.reason, false);
 
 /**
  * The loader against a feed nobody wrote for us.
@@ -29,7 +35,7 @@ const reachable = await hostReachable('https://storage.googleapis.com');
 if (!reachable) {
   skipBlockWithout('tests/gtfs-live-feed.test.ts', 'network', 'storage.googleapis.com javob bermadi', false);
 }
-const LIVE = reachable;
+const HOST_OK = reachable && sqlite.ok;
 
 function textOf(result: Awaited<ReturnType<typeof callTool>>): string {
   return (result.content ?? []).map((item: { text?: string }) => item.text ?? '').join('\n');
@@ -45,7 +51,7 @@ beforeAll(() => {
   closeGtfsDb();
 });
 
-describe('live national feed', () => {
+describe.skipIf(!HOST_OK)('live national feed', () => {
   let counts: Record<string, number> = {};
 
   it('downloads and stores a real 13 MB feed', async () => {

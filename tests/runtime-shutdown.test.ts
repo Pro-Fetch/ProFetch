@@ -33,6 +33,13 @@ import { skipBlockWithout } from './helpers/env-guard.js';
  * owned a socket. When the host is unreachable the test is skipped by name, never counted as a pass.
  */
 
+// The network case needs a host that answers. Where it does not, the case is skipped and the skip is
+// declared: to `scripts/run-tests.mjs` an undeclared skip is a failure, and a declared skip whose tests
+// then ran anyway is a guard that stopped guarding — which is why this is `it.skipIf` at collection time
+// rather than a `return` inside the test body.
+const ONLINE = await hostReachable('https://example.com');
+if (!ONLINE) skipBlockWithout('tests/runtime-shutdown.test.ts', 'network', 'example.com javob bermadi', false);
+
 describe('runtime shutdown', () => {
   it('reports what it released and never throws', async () => {
     const first = await closeRuntime();
@@ -50,26 +57,25 @@ describe('runtime shutdown', () => {
     expect(third.notes).toEqual(again.notes);
   });
 
-  it('closes a dispatcher that actually held a connection', async () => {
-    const reachable = await hostReachable('https://example.com');
-    if (!reachable) {
-      skipBlockWithout('tests/runtime-shutdown.test.ts', 'network', 'example.com javob bermadi', false);
-      return;
-    }
-    // The document is irrelevant; the connection it opened is the subject. The narrow limit is here so the
-    // test costs a handshake and not a page parse.
-    await fetchUrl('https://example.com/', { maxTokens: 8 });
-    const started = Date.now();
-    const report = await closeRuntime();
-    // The bound is a hang detector, not a performance promise: it fails if shutting down has to wait for a
-    // socket's own timeout instead of being closed. Measured range for this call: 0.3 s when nothing is
-    // open, 1.5–5.5 s on this machine after a real handshake, 4.2 s on a Windows CI runner. The first
-    // version of this line demanded 4 s and went red on CI — a threshold picked smaller than the fastest
-    // machine that does not run the test is not a threshold, it is a coin toss.
-    const took = Date.now() - started;
-    expect(report.dispatchers, 'dispatcher yopilmadi: ' + took + ' ms').toBe(true);
-    expect(took, 'closeRuntime ' + took + ' ms davom etdi').toBeLessThan(20_000);
-  }, 40_000);
+  it.skipIf(!ONLINE)(
+    'closes a dispatcher that actually held a connection',
+    async () => {
+      // The document is irrelevant; the connection it opened is the subject. The narrow limit is here so the
+      // test costs a handshake and not a page parse.
+      await fetchUrl('https://example.com/', { maxTokens: 8 });
+      const started = Date.now();
+      const report = await closeRuntime();
+      // The bound is a hang detector, not a performance promise: it fails if shutting down has to wait for a
+      // socket's own timeout instead of being closed. Measured range for this call: 0.3 s when nothing is
+      // open, 1.5–5.5 s on this machine after a real handshake, 4.2 s on a Windows CI runner. The first
+      // version of this line demanded 4 s and went red on CI — a threshold picked smaller than the fastest
+      // machine that does not run the test is not a threshold, it is a coin toss.
+      const took = Date.now() - started;
+      expect(report.dispatchers, 'dispatcher yopilmadi: ' + took + ' ms').toBe(true);
+      expect(took, 'closeRuntime ' + took + ' ms davom etdi').toBeLessThan(20_000);
+    },
+    40_000,
+  );
 
   it('is what the server hook uses, so the killed server releases both kinds of handle', () => {
     const server = readFileSync('src/server.ts', 'utf8');

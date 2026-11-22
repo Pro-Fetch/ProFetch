@@ -8,6 +8,14 @@ import '../src/loader.js';
 import { callTool } from '../src/router.js';
 import { boundingBox, closeGtfsDb, parseGtfsDate, parseGtfsTime } from '../src/tools/gtfs/_gtfs.js';
 import { writeZip } from '../src/tools/zip/_zip.js';
+import { moduleAvailable, skipBlockWithout } from './helpers/env-guard.js';
+
+// `better-sqlite3` is optional, and every gtfs answer is stored in it. Where the driver is not installed,
+// the suites that need it declare an environment skip — the same rule the SQLite tool suite follows
+// (tests/smart-system-quality.test.ts), and the reason CI stopped reporting an absent driver as forty
+// broken tests. The pure parsing tests keep running everywhere: they need no database.
+const sqlite = moduleAvailable('better-sqlite3');
+if (!sqlite.ok) skipBlockWithout('tests/gtfs.test.ts', 'better-sqlite3', sqlite.reason, false);
 
 // A GTFS feed built in memory, with the defects a real feed actually has.
 //
@@ -140,7 +148,7 @@ describe('gtfs time parsing', () => {
   });
 });
 
-describe('gtfs load, feeds and validate', () => {
+describe.skipIf(!sqlite.ok)('gtfs load, feeds and validate', () => {
   it('reads the archive into the database and reports what it saw', async () => {
     const loaded = payload(await callTool('pro_gtfs_load', { url: FEED_PATH, feed: 'test' }));
     expect(loaded.ok).toBe(true);
@@ -322,7 +330,7 @@ const CALENDAR_DATES2 = csv(
 
 const AGENCY2 = csv(['agency_id', 'agency_name', 'agency_timezone'], [['A1', 'Stage2 Transit', 'Asia/Tashkent']]);
 
-describe('gtfs calendar, trip and arrivals', () => {
+describe.skipIf(!sqlite.ok)('gtfs calendar, trip and arrivals', () => {
   const FEED2_PATH = join(dir, 'stage2-feed.zip');
 
   beforeAll(async () => {

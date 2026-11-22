@@ -16,6 +16,12 @@ import {
   type ShapePoint,
 } from '../src/tools/gtfs/_shapes.js';
 import { writeZip } from '../src/tools/zip/_zip.js';
+import { moduleAvailable, skipBlockWithout } from './helpers/env-guard.js';
+
+// Same rule as `tests/gtfs.test.ts`: the fixture lives in SQLite, so it is skipped by name where the
+// optional driver is absent. The shape-geometry suite below is pure arithmetic and runs everywhere.
+const sqlite = moduleAvailable('better-sqlite3');
+if (!sqlite.ok) skipBlockWithout('tests/gtfs-stage3.test.ts', 'better-sqlite3', sqlite.reason, false);
 
 /**
  * Stage 3: headway-driven service, transfers, drawn paths and a journey with one change.
@@ -181,7 +187,7 @@ afterAll(() => {
   }
 });
 
-describe('stage 3 fixture', () => {
+describe.skipIf(!sqlite.ok)('stage 3 fixture', () => {
   it('loads headways, transfers and shapes with measured counts', async () => {
     const loaded = payload(await callTool('pro_gtfs_load', { url: FEED_PATH, feed: 'stage3' }));
     expect(loaded.ok, JSON.stringify(loaded.warnings)).toBe(true);
