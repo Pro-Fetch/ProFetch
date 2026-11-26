@@ -8,20 +8,38 @@
 </h1>
 
 <p align="center">
-  <b>771 MCP tools behind one server — one stdio process, no sidecar, no account.</b> Fetch,
-  crawl, extract, convert, OCR, web and academic
-  search, deep research, GitHub/GitLab/Gitea/Forgejo/Bitbucket, SQLite/Postgres/MySQL/Redis, OSV
-  and SBOM, Slack/Jira/Linear/Notion, S3/Drive/Dropbox. The `smart` profile advertises 12 meta-tools
-  that reach all 771, so a client with a small context window loses nothing except schema bytes; the
-  default profile is `standard`, which advertises 201 tools directly.
+  <b>One call turns a URL, a repository or a stack of documents into a sourced answer — inside Claude,
+    Cursor, Codex or any MCP client.</b> Not a snippet of page text: the bytes, the document, the
+  citations, the digests and the gaps, in one round trip.
+</p>
+
+<p align="center">
+  <code>pro_repo_audit {owner:"modelcontextprotocol", repo:"servers"}</code> → facts, README, structure,
+  licenses, issues, PRs, releases, branches, contributors: <b>15 internal calls in one, all ok, 10,4 s,
+    a 5,2 KB report</b> (measured 2026-11-22 on this machine, unauthenticated GitHub rate limits apply)
+</p>
+
+<p align="center">
+  Behind that one call sits a server of <b>771 tools in 47 categories</b> — fetch, crawl, extract,
+  convert, OCR, search, deep research, GitHub/GitLab/Gitea/Forgejo/Bitbucket,
+  SQLite/Postgres/MySQL/Redis, OSV and SBOM, Slack/Jira/Linear/Notion, S3/Drive/Dropbox — reachable
+  directly by name, or through the 12 meta-tools of the <code>smart</code> profile. One stdio process,
+  no sidecar, no account.
 </p>
 
 <p align="center">
   <a href="https://www.npmjs.com/package/@pro-fetch/mcp"><img alt="npm" src="https://img.shields.io/npm/v/@pro-fetch/mcp?label=npm&logo=npm"></a>
   <a href="https://nodejs.org"><img alt="node" src="https://img.shields.io/badge/node-%3E%3D22.13-5FA04E?logo=node.js"></a>
   <a href="./LICENSE"><img alt="license" src="https://img.shields.io/badge/license-MIT-blue"></a>
-  <a href="./README.md"><img alt="tests" src="https://img.shields.io/badge/tests-2066%20passing-success?logo=vitest"></a>
+  <a href="./scripts/tool-counts.json"><img alt="tests" src="https://img.shields.io/badge/tests-2066%20passing-555?logo=vitest"></a>
   <a href="https://github.com/Pro-Fetch/ProFetch/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/Pro-Fetch/ProFetch/actions/workflows/ci.yml/badge.svg?branch=main"></a>
+</p>
+
+<p align="center">
+  <sub>Two different claims, deliberately not the same colour: the grey number is what
+    <code>npm run test:sync</code> last measured on this machine and writes into
+    <code>scripts/tool-counts.json</code>; the green/red badge beside it is GitHub's live CI state. A
+    green "passing" image next to a red pipeline is how a README stops being true.</sub>
 </p>
 
 ---
@@ -54,9 +72,44 @@ npx -y @pro-fetch/mcp
 }
 ```
 
-The `PRO_FETCH_PROFILE` line is the optional part: it advertises the 12 meta-tools instead of the
-default `standard` surface of 201 tools. Remove it and nothing else changes — every tool still runs,
-only the number of schemas the model sees differs.
+**Use the config above as written.** It is the recommended path: the `smart` profile, which advertises 12
+meta-tools instead of a tool list, because 771 schemas in a context window is a cost most clients pay for
+once and never spend.
+
+Two numbers, and the difference between them, are worth stating once: with no `PRO_FETCH_PROFILE` set the
+server defaults to `standard` (201 tool schemas); the example config above and [`mcp.example.json`](./mcp.example.json)
+set `smart` (12). Both run every tool — a profile changes which schemas the model sees, never what is
+allowed. The table in [Profiles](#profiles) is the authority; the other profiles (`minimal` 76, `full` 771) belong to tuning, not to a first run.
+
+### The first minute
+
+Paste the config, restart the client, then ask for something that needs the internet:
+
+```text
+Audit the GitHub repository modelcontextprotocol/servers and tell me what it contains.
+```
+
+What came back on this machine, measured 2026-11-22 — one `pro_repo_audit` call, 15 internal GitHub calls,
+all ok, 10,4 s, 5,2 KB of report. The section headers and timings below are its actual output (prose
+fields shortened, marked `…`):
+
+```text
+# Repository audit: modelcontextprotocol/servers
+
+## 1. Repository info      tool: pro_gh_repo_info · ok · 813ms
+   {"name":"modelcontextprotocol/servers","stars":92272,"forks":11994,"issues":25,
+    "language":"TypeScript","default_branch":"main", …}
+## 2. README                tool: pro_gh_repo_readme · ok · 801ms
+## 3. Structure summary     tool: pro_gh_repo_structure_summary · ok · 1419ms
+   src/ — 295 fayl · scripts/ — 82 · .claude/ — 22 · .github/ — 16 · docs/ — 5 …
+## 4–15. languages · license · topics · contributors · commit activity · issues · PRs ·
+         releases · branches · tags · stats · fork network     tool: … · ok · 448–10368ms
+```
+
+Nothing here is a mock-up: the same call is what `pro_repo_audit` returns, and each section carries the
+tool and duration that produced it, so a wrong number is attributable. Per-client instruction blocks
+(Claude Code, Codex, Gemini CLI, Copilot CLI, generic MCP) are generated from the same text and live in
+[`adapters/`](./adapters/README.md).
 
 Copy-ready file: [`mcp.example.json`](./mcp.example.json). Node 22.13 or newer, required by
 `pdfjs-dist@6`; everything else is optional and degrades with a named error.
@@ -66,7 +119,7 @@ Every call, direct or composed, crosses the same gate:
 ```text
 client ──> dispatch() ──> permission policy ──> SSRF / sandbox / annotation checks ──> 771 handlers
                 ▲
-     12 meta-tools in the default profile reach the same gate,
+     12 meta-tools in the `smart` profile reach the same gate,
      with the same policy applied to every call inside a batch.
 ```
 
@@ -248,7 +301,6 @@ The decision rules, the process pool that makes the second stage cheap, the reso
 measured cost of each are in **[docs/BROWSER.md](./docs/BROWSER.md)**. They were written here as well, and
 two copies of the same table is how one of them ends up lying.
 
-
 ## A document, not a blob of markdown
 
 `pro_fetch_fetch_url` answers "what does this page say". `pro_fetch_document` answers the questions a
@@ -274,7 +326,7 @@ pipeline actually needs: is this the same page I read yesterday, what is it abou
   "code_blocks": 1,
   "truncated": false,
   "cached": false,
-  "tokens": 371
+  "tokens": 371,
 }
 ```
 
@@ -306,7 +358,7 @@ content was first read. So `stats` answers two different questions honestly — 
 how many documents were learned — along with the duplicate rate and the age of the oldest pending row.
 
 Reading the queue is a separate tool, `pro_fetch_crawl_job_status`, on purpose. Read-only mode decides by the
-*name* of an action, so adding `stats`/`list`/`path` to the writing tool would have widened what those words
+_name_ of an action, so adding `stats`/`list`/`path` to the writing tool would have widened what those words
 mean for every multi-action tool in the server. Split in two, `PRO_FETCH_READ_ONLY=true` still lets an
 operator see what is owed, while the tool that hands out work stays refused. Every write in the queue passes
 the same `assertWritable` gate the rest of the server uses.
@@ -332,7 +384,7 @@ operator's decision; the server does not hide which decision was made.
 
 **A login or paywall is an answer, and it is labelled as one.** When the redirect chain lands on a sign-in or
 subscribe path, or the body is short and its only real content is "Sign in to continue" / "Subscribe to read",
-the result carries `blocked.kind = "auth_wall"` with the evidence that fired. This is decided *before* the
+the result carries `blocked.kind = "auth_wall"` with the evidence that fired. This is decided _before_ the
 browser stage, so a paywall is never rendered in the hope that its scripts reveal the article. A long article
 that happens to mention logging in is not called a wall.
 
@@ -352,13 +404,13 @@ npm ci
 npm run check
 ```
 
-| Step              | What it proves                                                                                                                                                                                                                                                                                   |
-| ----------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `verify:static`   | structural invariants: published counts, required smart tools, synonym vocabulary, no template dispatcher, image bytes validated before OCR, and that the README category table still matches the manifest                                                                                       |
-| `verify:registry` | boots the real registry: **771 tools / 47 categories / all four profile counts**, every tool has a schema and a handler                                                                                                                                                                          |
-| `test`            | **2066 tests** across 126 files — SSRF, redirects, permission policy, output sandbox, timeouts, every tool's input contract, every internal tool reference, live provider-failure behaviour                                                                                                      |
-| `verify:package`  | the published tarball has its shebang and `files` allowlist, and zero credentials or source files. The step prints the file count it measured (703 files / 702 scanned on 2026-11-17); no count is typed into this table, because a typed one went stale here twice |
-| `audit:schema`    | schemas against the code behind them — **a step of `npm run check`**: fails on a declared property the code never reads, or a required argument it never reads. Categories whose schema is rewritten by `applyCategorySchema` are measured but excluded from the gate, and the run says how many |
+| Step              | What it proves                                                                                                                                                                                                                                                                                                                                                                                                         |
+| ----------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `verify:static`   | structural invariants: published counts, required smart tools, synonym vocabulary, no template dispatcher, image bytes validated before OCR, and that the README category table still matches the manifest                                                                                                                                                                                                             |
+| `verify:registry` | boots the real registry: **771 tools / 47 categories / all four profile counts**, every tool has a schema and a handler                                                                                                                                                                                                                                                                                                |
+| `test`            | **2066 tests** across 126 files — SSRF, redirects, permission policy, output sandbox, timeouts, every tool's input contract, every internal tool reference, live provider-failure behaviour                                                                                                                                                                                                                            |
+| `verify:package`  | the published tarball has its shebang and `files` allowlist, and zero credentials or source files. The step prints the file count it measured (703 files / 702 scanned on 2026-11-17); no count is typed into this table, because a typed one went stale here twice                                                                                                                                                    |
+| `audit:schema`    | schemas against the code behind them — **a step of `npm run check`**: fails on a declared property the code never reads, or a required argument it never reads. Categories whose schema is rewritten by `applyCategorySchema` are measured but excluded from the gate, and the run says how many                                                                                                                       |
 | `lint:types`      | tests and scripts are typechecked too, against a **measured** debt record: `npm run lint` only covers `src`, so turning the check on over everything measured 103 errors, 12 of them real defects that are fixed. The gate demands that the recorded count in `scripts/type-debt.json` equals the measured one — a new type error fails, and so does improving the number without recording it. It does not claim zero |
 
 All 771 input schemas reject properties they do not declare. The MCP protocol itself was exercised

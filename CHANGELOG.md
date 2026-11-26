@@ -5,6 +5,60 @@ versiya semver bo'yicha.
 
 ## [Unreleased]
 
+### Added
+
+- **GTFS toifasi — 10 ta tool.** `pro_gtfs_load`, `pro_gtfs_feeds`, `pro_gtfs_stops`,
+  `pro_gtfs_validate`, `pro_gtfs_routes`, `pro_gtfs_trip`, `pro_gtfs_service_dates`,
+  `pro_gtfs_arrivals`, `pro_gtfs_journey`, `pro_gtfs_shapes`. Feed bir marta SQLite'ga o'qiladi, keyingi
+  savollar shu bazadan javob oladi (GTFS'da jadval yo'q — u beshta jadvalning join'i). O'lchangan:
+  Entur Norvegiya fayli 13 623 064 bayt → 9 196 beka, 236 yo'l, 5 760 reys, 98 584 `stop_times`,
+  953 314 shape nuqtasi, 18 ogohlantirish; yuklash 22–27 s, hajmi 218 MB. `frequencies.txt` ochiladi
+  (08:00–09:00, 600 s → 7 qatnov), `transfers.txt` `transfer_type: 3` bo'lgan ko'chish rad etiladi,
+  25:10 kabi yarim tundan keyingi vaqtlar absolyut daqiqaga aylantiriladi. Registr: 761/46 → 771/47.
+- **`core/shutdown.ts` — bitta "tugatish" ta'rifi.** Avval server faqat brauzerlarni yopardi; endi
+  brauzer + HTTP pool bitta joyda, hech qachon otmaydi, `scripts/{measure-latency,search-bench}.mts`,
+  `blockprobe.mjs`, `loadtest.mjs` chaqiradi va `verify:static` endi yangi skript tarmoqqa chiqib,
+  runtime'ni yopmasa qizil bo'ladi (guard qizil chiqarishi tekshirildi).
+- **`core/sqlite-driver.ts`** — majburiy bo'lmagan drayverni yuklashning to'rt joyi bitta yerga jamlandi.
+- **`jsonBlock` size-guard va `scripts/typecheck-ratchet.mjs`.** Biri — 30 KB'dan oshgan javobni JSON
+  bo'lib qoladigan qilib siqadi, ikkinchisi tests+scripts'te typecheck qiladi va o'lchangan son
+  (91 xato / 30 fayl) bilan yozilgan sonning tengligini talab qiladi.
+- **`docs/DISTRIBUTION.md`, `server.json`, `mcpName`.** Qayerga joylash topilishni oshiradi — har
+  qatorda manbasi yozilgan; registry'da hozircha yo'qiz (`servers: []`).
+
+### Fixed
+
+- **Node 24 aborti: `better-sqlite3` 11.10.0 → 13.2.0.** Drayver 11'da prepared statement chirandiga
+    tushganda `RemoveEnvironmentCleanupHook: Assertion (env) != nullptr` bilan jarayon o'lar edi
+    (upstream WiseLibs/better-sqlite3#1515). O'lchangan: tirik feed'ni yuklash 6 martadan 6 tasida
+    uzildi, har safar boshqa qatorda; bitta uzoq yashovchi statement bilan 6/6 toza. Ustiga so'rovlar
+    ombori qo'shildi. Keyin CI'da yana noma'lum sabab bilan drayver topilmadi — endi `createRequire`
+    va dinamik import ikkalasi sinoladi, `ci.yml` esa yetishmasa lock'dagi versiyani ochiq o'rnatadi.
+- **`error.code` string bo'lmasligi mumkin edi.** `pro_fetch_download_file` GitHub release'ida
+    `AbortError` + `code = 20` qaytadi; outputSchema `string` talab qilgani uchun mijoz "xato" o'rniga
+    `Structured content does not match the tool's output schema` ko'rardi. `errorCodeOf()` sonni nom bilan
+    almashtiradi ("20" hech narsa demaydi), envelope va metadata bitta ifodadan yoziladi.
+- **Katta javob kesilganda JSON buzilardi.** `renderJsonBlock` 30 000 belgida matnni tilib
+    `...qisqartirildi` qo'shardi — hech kim parse qila olmas edi. Endi eng katta massiv siqiladi,
+    hisoblar (`matched`, `total`) saqlanadi va nimasi tushirib qoldirilgani yoziladi.
+- **Radius so'rovi jadvalning birinchi 5000 bekisini skanerlardi.** Norvegiya feed'da Osloga yaqin
+    bekalari o'sha 5000 ichiga tushmas, javob "hech narsa yo'q" bo'lardi. Endi chegara doirasi SQL'da,
+    indeks bilan; `matched`/`scanned`/`box` javobda ko'rsatiladi.
+- **`closeRuntime` 33 soniya kutardi.** `agent.close()` keep-alive socketining o'z taymautiga qadar
+    kutashtiradi — Windows CI'da o'lchangan 33 296 ms. Endi 500 ms grace, so'ng `destroy()`.
+- **ENV_SKIP e'lon qilinib, skip qilinmay qolgan bloklar.** `crawl-queue` (5 blok) va `local-index`
+    (1 blok) drayver yo'qda ham ishlab, qizil natija berardi; gtfs suite'larida gate umuman yo'q edi.
+- **Eski raqamli izohlar:** `publish.yml`da "1980 test", `ci.yml`da "prebuilt binarlar ubuntu va
+    Windows uchun mavjud" (o'lchangan: Windows runner'da drayver yo'q edi), README'da yashil
+    "passing" badge (CI qizil turganida) va diagrammadagi "default profile" — kod defaulti `standard`,
+    tavsiya etilgani `smart`.
+
+### Changed
+
+- README birinchi ekranidan bitta va'da va bitta haqiqiy input→output namunasi boshlanadi
+    (`pro_repo_audit`: 15 ichki chaqiruv, hammasi ok, 10,4 s, 5,2 KB — 2026-11-22 o'lchangan);
+    "771 tool" esa ikkinchi o'rinda.
+
 ### Changed
 
 - **`publish.yml` avval OIDC'ni sinaydi, token — faqat zaxira.** Oldin qadam `NPM_TOKEN` secret yo'qligiga
