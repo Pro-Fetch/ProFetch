@@ -65,14 +65,13 @@ describe('runtime shutdown', () => {
       await fetchUrl('https://example.com/', { maxTokens: 8 });
       const started = Date.now();
       const report = await closeRuntime();
-      // The bound is a hang detector, not a performance promise: it fails if shutting down has to wait for a
-      // socket's own timeout instead of being closed. Measured range for this call: 0.3 s when nothing is
-      // open, 1.5–5.5 s on this machine after a real handshake, 4.2 s on a Windows CI runner. The first
-      // version of this line demanded 4 s and went red on CI — a threshold picked smaller than the fastest
-      // machine that does not run the test is not a threshold, it is a coin toss.
+      // The bound is a hang detector. `agent.close()` waits for keep-alive sockets to drain, and that is
+      // what the code now cuts short: measured before the fix, one agent took 33 296 ms on a Windows CI
+      // runner (Actions run 45002954812) — a shutdown that spends half a minute waiting is a shutdown that
+      // is not happening. With the 500 ms grace plus destroy, the whole call should cost about a handshake.
       const took = Date.now() - started;
       expect(report.dispatchers, 'dispatcher yopilmadi: ' + took + ' ms').toBe(true);
-      expect(took, 'closeRuntime ' + took + ' ms davom etdi').toBeLessThan(20_000);
+      expect(took, 'closeRuntime ' + took + ' ms davom etdi').toBeLessThan(6_000);
     },
     40_000,
   );

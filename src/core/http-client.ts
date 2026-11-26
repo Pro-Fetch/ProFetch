@@ -147,19 +147,43 @@ export function dispatcherFor(
   return agent;
 }
 
+/** How long a pooled agent may take to drain politely before its sockets are destroyed. */
+const CLOSE_GRACE_MS = 500;
+
 /**
- * Release every pooled dispatcher.
+ * Release every pooled dispatcher, promptly.
  *
  * A pooled `Agent` is not a passive object: it holds keep-alive sockets with live timers, and a process
  * torn down while one of those fires crashes on Windows — observed here as a vitest worker dying inside
- * Node's `RemoveEnvironmentCleanupHook` assertion, with no test failure to point at. One stuck socket must
- * not block a shutdown, so each close is swallowed individually.
+ * Node's `RemoveEnvironmentCleanupHook` assertion, with no test failure to point at.
+ *
+ * `agent.close()` alone is not enough. It waits for connections to drain, which on a keep-alive socket
+ * means waiting for that socket's idle timeout: measured at 33 296 ms for one agent on a Windows CI
+ * runner (Actions run 45002954812), which turned "finish the shutdown" into "hang for half a minute".
+ * So each agent gets `CLOSE_GRACE_MS` to close cleanly and is then destroyed, which takes its sockets
+ * down immediately. The grace timer is unref'd so the wait itself cannot be what keeps the loop alive.
  */
 export async function closeAllDispatchers(): Promise<void> {
   const pooled = [...directAgents.values(), ...proxyAgents.values()];
   directAgents.clear();
   proxyAgents.clear();
-  await Promise.allSettled(pooled.map((agent) => agent.close()));
+  await Promise.allSettled(
+    pooled.map(async (agent) => {
+      const closing = Promise.resolve()
+        .then(() => agent.close())
+        .catch(() => undefined);
+      const grace = new Promise((resolve) => {
+        const timer = setTimeout(resolve, CLOSE_GRACE_MS);
+        timer.unref?.();
+      });
+      await Promise.race([closing, grace]);
+      try {
+        void agent.destroy();
+      } catch {
+        /* a dispatcher that refuses to be destroyed is already gone in every way that matters */
+      }
+    }),
+  );
 }
 
 function boundedOption(value: number, fallback: number, min: number, max: number): number {
