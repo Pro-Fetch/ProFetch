@@ -46,16 +46,33 @@ jobs:
         # driver's actual state instead of leaving it to be inferred from forty annotations.
         run: npm ci
 
-      - name: Report the optional native drivers
+      - name: Report the optional native drivers, and install the one the tests need
         shell: bash
         run: |
+          set -u
           echo "node: $(node --version)  os: $(uname -s)"
-          npm ls better-sqlite3 || echo "DRIVER_STATE: npm ls could not find better-sqlite3"
-          node -e "console.log('DRIVER_STATE: resolved at', require.resolve('better-sqlite3'))" \
-            || echo "DRIVER_STATE: require.resolve failed — the optional dependency is absent on this runner"
           for m in sharp @napi-rs/canvas; do
-            node -e "require('$m'); console.log('$m: present')" 2>/dev/null || echo "$m: absent (optional)"
+            node -e "require('$m'); console.log('$m: present')" 2>/dev/null || echo "$m: absent (optional, not needed by tests)"
           done
+          if node -e "require.resolve('better-sqlite3')" 2>/dev/null; then
+            echo "DRIVER_STATE: present after npm ci"
+          else
+            # Measured on three consecutive runs: `npm ci` exits 0 while `better-sqlite3` is not in
+            # node_modules (Windows reports `Cannot find module`, Linux/macOS report Vitest's
+            # `Failed to load url better-sqlite3`). npm is allowed to skip an optional dependency quietly,
+            # and here "quietly" meant the SQLite suites either failed or silently skipped. So the version
+            # is taken from the lockfile and installed explicitly: the test run gets a real driver, and if
+            # this still fails the line printed below says so instead of forty annotations doing it.
+            pinned=$(node -p "require('./package-lock.json').packages['node_modules/better-sqlite3'].version")
+            echo "DRIVER_STATE: absent after npm ci — installing pinned version $pinned"
+            npm install --no-save --include=optional "better-sqlite3@$pinned" > /tmp/driver-install.log 2>&1 || true
+            if node -e "require.resolve('better-sqlite3')" 2>/dev/null; then
+              echo "DRIVER_STATE: installed $pinned for the test run"
+            else
+              echo "DRIVER_STATE: STILL ABSENT after explicit install — SQLite suites will declare ENV_SKIP"
+              tail -5 /tmp/driver-install.log
+            fi
+          fi
 
       - name: Dependency audit (production)
         # Gates the dependencies that actually ship in the published package: a HIGH or CRITICAL in the

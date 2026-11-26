@@ -58,13 +58,18 @@ afterAll(async () => {
   if (dir) await rm(dir, { recursive: true, force: true });
 });
 
+// Only ONE test in this block needs the driver, so only that one is gated. The others call `ftsQuery`
+// directly — pure string work — and skipping them because a native module is missing would be the same
+// mistake the runner already complains about: a block declared as skipped that was never required to run.
+// (Background: on a runner without `better-sqlite3`, this file printed ENV_SKIP and still failed here, in
+// Actions run 45002954812, because the tool-backed case ran anyway.)
 describe('the query is turned into FTS5 syntax, not passed through', () => {
   it('quotes every term and prefixes only the last', () => {
     // `"log"*` is the form FTS5 accepts: the star belongs outside the quoted phrase.
     expect(ftsQuery('write ahead log')).toBe('"write" AND "ahead" AND "log"*');
   });
 
-  it('runs a hostile query as a query, not as syntax', async () => {
+  it.skipIf(!available)('runs a hostile query as a query, not as syntax', async () => {
     // FTS5 treats `"`, `*`, `(`, `)`, `-` and AND/OR/NEAR as syntax. The risk is not the quote character in
     // the built string — quoting every term is the design — it is a MATCH that throws, or one that quietly
     // becomes a column filter and answers "nothing". So the test is the run itself.
