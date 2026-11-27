@@ -3,7 +3,8 @@ import { fetchWithOptions, traceRedirects, downloadToFile } from '../../core/htt
 import { result, md, jsonBlock, fail } from '../../core/format.js';
 import { clipToTokens } from '../../core/chunker.js';
 import { cacheDir } from '../github/_env.js';
-import { assertSafeUrl } from '../../core/ssrf-guard.js';
+import { resolveSafeWebSocketUrl, pinnedLookup, type SafeUrlResolution } from '../../core/ssrf-guard.js';
+import { redactUrlsInText } from '../../core/tool.js';
 import path from 'node:path';
 
 /**
@@ -12,6 +13,43 @@ import path from 'node:path';
  */
 import { defineTool } from '../../core/tool.js';
 import { view } from '../../core/input.js';
+
+/**
+ * How much of a stream this tool is willing to hold, counted in characters: 2 million, which is about
+ * 2 MB of ASCII and what the tool would hand to a model anyway. Counted in characters rather than bytes
+ * because that is what the array holds — a `Buffer.byteLength` on every frame would be measuring a cost
+ * this server does not pay.
+ */
+const MAX_WEBSOCKET_CHARS = 2_000_000;
+
+/**
+ * Counts what a capture has taken of the character budget and says when to stop.
+ *
+ * Extracted because the interesting part of a ceiling is its arithmetic — one frame may arrive with more
+ * text than is left, and the tool must keep the remainder it can rather than the whole frame it cannot.
+ * A helper a test can call is the only way to pin that without a public WebSocket that sends 2 MB on
+ * command.
+ */
+export function frameBudget(maxChars: number): {
+  used: () => number;
+  accept: (text: string) => { keep: string; full: boolean };
+} {
+  let used = 0;
+  return {
+    used: () => used,
+    accept: (text: string) => {
+      const room = maxChars - used;
+      if (room <= 0) return { keep: '', full: true };
+      if (text.length > room) {
+        used = maxChars;
+        return { keep: text.slice(0, room), full: true };
+      }
+      used += text.length;
+      return { keep: text, full: false };
+    },
+  };
+}
+
 export default defineTool({
   name: 'pro_fetch_websocket_listen',
   description: 'Connect to a WebSocket and capture first N messages',
@@ -51,11 +89,14 @@ export default defineTool({
     // accepted here, and so was `ws://169.254.169.254:80/latest/meta-data/` — the cloud metadata
     // address — which came back as a *successful* result.
     //
-    // `ws:` and `wss:` are the same transports as `http:` and `https:`, so the guard is given the
-    // http equivalent and the connection itself keeps the ws scheme.
-    const guardTarget = `${parsed.protocol === 'wss:' ? 'https' : 'http'}://${parsed.host}${parsed.pathname}${parsed.search}`;
+    // The guard is given the ws URL itself rather than an http spelling of it, and that difference is
+    // the point: the rewritten form was built from `parsed.host`, which by definition drops the
+    // username and password, so `ws://audit-user:audit-password@host/` reached the guard looking
+    // credential-free and reached the model carrying the password in the result header. `resolveSafeUrl`
+    // refuses userinfo for every scheme, so the address that is checked is the address that is used.
+    let resolution: SafeUrlResolution;
     try {
-      await assertSafeUrl(guardTarget);
+      resolution = await resolveSafeWebSocketUrl(target);
     } catch (error) {
       return fail(error instanceof Error ? error.message : String(error));
     }
@@ -74,6 +115,11 @@ export default defineTool({
       // success is indistinguishable from "the peer sent nothing" — measured: a server that accepted
       // the handshake and never sent a frame came back as `isError: false` with an empty body.
       let timedOut = false;
+      // `max_messages` bounds how many frames are kept, which says nothing about how big one frame may
+      // be: a peer that sends 10 messages of 200 MB each is 2 GB held in an array, and a hostile host can
+      // choose both numbers. This ceiling is the tool's own, applied as the frames arrive.
+      const budget = frameBudget(MAX_WEBSOCKET_CHARS);
+      let capped = false;
       const finish = (timedOutFlag = false) => {
         if (done) return;
         done = true;
@@ -95,15 +141,41 @@ export default defineTool({
           );
           return;
         }
-        resolve(result('# ' + target + ' — WebSocket\n\n' + msgs.map((m, i) => i + 1 + '. ' + m).join('\n')));
+        resolve(
+          result(
+            '# ' +
+              redactUrlsInText(target) +
+              ' — WebSocket\n\n' +
+              msgs.map((m, i) => i + 1 + '. ' + m).join('\n') +
+              // Silence about a truncated capture is the failure mode worth avoiding: a caller reading
+              // five messages cannot tell "the stream had five" from "the limit was five".
+              (capped ? '\n\n[CHECKLANDI: ' + MAX_WEBSOCKET_CHARS + ' belgi to‘ldi, oqim yopildi.]' : ''),
+          ),
+        );
       };
 
       import('ws')
         .then(({ default: WebSocket }) => {
-          const ws = new WebSocket(target);
+          // Pinned: the socket is only ever given the addresses the guard already resolved and judged
+          // public. A second lookup was the whole attack — the guard saw a public answer, `ws` asked
+          // DNS again at connect time, and a hostile zone answered 127.0.0.1 (reproduced locally with a
+          // fake resolver: the message came back from loopback after a "public" check).
+          //
+          // Measured on ws 8.22.0 / Node 24: the `lookup` option reaches the socket layer (it is called
+          // once, with `{ hints: 0, all: true }`), the system resolver is never consulted, and the
+          // connection opens to the pinned address for a hostname that does not exist in DNS at all.
+          // Because the URL keeps its real hostname, `ws` still sets SNI and the certificate check from
+          // it (`websocket.js:1100`), so pinning costs nothing in TLS verification.
+          const ws = new WebSocket(target, { lookup: pinnedLookup(resolution.addresses) });
           socket = ws;
           ws.on('message', (data: unknown) => {
-            msgs.push(String(data));
+            const taken = budget.accept(String(data));
+            if (taken.keep) msgs.push(taken.keep);
+            if (taken.full) {
+              capped = true;
+              finish();
+              return;
+            }
             if (msgs.length >= maxMessages) finish();
           });
           ws.on('error', (e: Error) => {

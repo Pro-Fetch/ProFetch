@@ -31,6 +31,52 @@ export interface SafeUrlResolution {
   addresses: Array<{ address: string; family: number }>;
 }
 
+/** The two WebSocket schemes — the two HTTP ones over the same transport. */
+export const WEBSOCKET_PROTOCOLS = new Set(['ws:', 'wss:']);
+
+/** The shape Node's socket layer calls a resolver with, reduced to the options that matter here. */
+export type PinnedLookup = (
+  hostname: string,
+  options: { family?: number; all?: boolean } | unknown,
+  callback: (
+    error: NodeJS.ErrnoException | null,
+    address: string | Array<{ address: string; family: number }>,
+    family?: number,
+  ) => void,
+) => void;
+
+/**
+ * A resolver that can only answer with addresses somebody already approved.
+ *
+ * Checking a DNS answer and then letting the consumer resolve again is not a guard: between the two
+ * lookups a hostile zone can change its mind, which is the classic rebinding attack. Handing the
+ * consumer this function instead means the address it connects to is the address that was checked —
+ * the second lookup never happens. Node calls it with `all: true`, so the array form is the one that
+ * is used in practice; the single-address form is there for the callers that ask for a family.
+ */
+export function pinnedLookup(addresses: Array<{ address: string; family: number }>): PinnedLookup {
+  return (hostname, options, callback) => {
+    const wanted =
+      typeof options === 'object' && options && 'family' in options
+        ? addresses.filter((item) => item.family === Number((options as { family?: number }).family))
+        : addresses;
+    const available = wanted.length ? wanted : addresses;
+    const first = available[0];
+    if (!first) {
+      callback(new Error(`pinned lookup: ${hostname} uchun tasdiqlangan manzil yo‘q`), '');
+      return;
+    }
+    if (typeof options === 'object' && options && 'all' in options && Boolean((options as { all?: boolean }).all)) {
+      callback(
+        null,
+        available.map((item) => ({ address: item.address, family: item.family })),
+      );
+      return;
+    }
+    callback(null, first.address, first.family);
+  };
+}
+
 /** Resolve and validate a URL once. The returned addresses can be pinned at connect time
  * so a second DNS lookup cannot turn a public host into an internal target (DNS rebinding). */
 /**
@@ -176,16 +222,25 @@ export async function assertSafeUrl(rawUrl: string): Promise<URL> {
 }
 
 /**
- * SSRF validation for WebSocket endpoints.
+ * SSRF validation for WebSocket endpoints, with the addresses a client has to be pinned to.
  *
- * `assertSafeUrl` rejects ws:/wss: structurally, so the WebSocket tools had no guard at all and would
+ * `resolveSafeUrl` rejects ws:/wss: structurally, so the WebSocket tools had no guard at all and would
  * happily connect to ws://localhost:6379 or ws://169.254.169.254 and stream back whatever they said. This
- * runs the exact same host-blocklist, private-IP and DNS-resolution checks, only allowing the WebSocket
- * schemes. (A residual DNS-rebinding window remains because the `ws` client does its own resolution at
- * connect time; the top-level internal-address block is the protection that actually matters here.)
+ * runs the exact same host-blocklist, private-IP and DNS checks, only allowing the WebSocket schemes —
+ * including the rule that a URL may not carry a username and password, which a WebSocket client would
+ * otherwise send in the handshake and a tool would otherwise print in its own result.
+ *
+ * It resolves twice (`assertStableSafeUrl`) and returns the surviving addresses, because a second
+ * resolution is not enough on its own: the consumer — here the `ws` client, which hands the resolver to
+ * Node's socket layer — resolves again at connect time, and that third answer is what decides where the
+ * socket actually goes. Callers must pass these addresses back as the connection's `lookup`, which is
+ * what `pro_fetch_websocket_listen` does; pinning, not re-checking, is what closes the window.
  */
-export async function assertSafeWebSocketUrl(rawUrl: string): Promise<URL> {
-  return (await resolveSafeUrl(rawUrl, { protocols: new Set(['ws:', 'wss:']) })).url;
+export async function resolveSafeWebSocketUrl(
+  rawUrl: string,
+  options: { lookup?: DnsLookup; gapMs?: number } = {},
+): Promise<SafeUrlResolution> {
+  return await assertStableSafeUrl(rawUrl, { ...options, protocols: WEBSOCKET_PROTOCOLS });
 }
 
 /**
@@ -217,7 +272,7 @@ export async function assertSafeWebSocketUrl(rawUrl: string): Promise<URL> {
  */
 export async function assertStableSafeUrl(
   rawUrl: string,
-  options: { lookup?: DnsLookup; gapMs?: number } = {},
+  options: { lookup?: DnsLookup; gapMs?: number; protocols?: Set<string> } = {},
 ): Promise<SafeUrlResolution> {
   const first = await resolveSafeUrl(rawUrl, options);
   const gapMs = options.gapMs ?? 50;
