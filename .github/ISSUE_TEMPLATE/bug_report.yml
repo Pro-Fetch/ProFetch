@@ -1,0 +1,84 @@
+name: Xato xabar (bug report)
+description: Bir narsa ishlatilganda kodning o'zi adashgani haqida
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Raqam yozing — bu omborda "o'lchangan" va "eslangan" narsalar alohida turadi.
+        Tool chaqiruvi, uning to'liq javobi va `npm run check` natijasi so'raladi; ularsiz
+        xato tiklanmaydi.
+  - type: input
+    id: version
+    attributes:
+      label: Versiya
+      description: '`npm view @pro-fetch/mcp version` yoki `git rev-parse --short HEAD`'
+      placeholder: '1.2.0 / fc2dd1d'
+    validations:
+      required: true
+  - type: input
+    id: node
+    attributes:
+      label: Node va operatsion tizim
+      description: '`node -v` va tizima'
+      placeholder: 'v24.21.0 / Windows 11 26200'
+    validations:
+      required: true
+  - type: textarea
+    id: call
+    attributes:
+      label: Chaqiruv
+      description: |
+        Tool nomi va to'liq argumentlari. Maxfiy kalitlarni yubormang — `sk-…` o'rniga
+        `[REDACTED]` yozing; serverning o'zi ham xatolarda kredensiallarni yashiradi.
+      render: json
+      placeholder: |
+        {
+          "name": "pro_fetch_websocket_listen",
+          "arguments": { "url": "wss://example.test/stream" }
+        }
+    validations:
+      required: true
+  - type: textarea
+    id: actual
+    attributes:
+      label: Aslida nima bo'ldi
+      description: Tool javobining matni yoki structuredContent — qisqartirmasdan.
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: Nima bo'lishi kerak edi
+      description: Bir-ikki gap, va imkon bo'lsa boshqa mijozda ishlaydigan misol.
+    validations:
+      required: true
+  - type: textarea
+    id: gate
+    attributes:
+      label: '`npm run check` natijasi'
+      description: |
+        Ushbu holatda ham darvoza yashilmi? `npm run check` ni ishga tushiring va oxirgi
+        20 qatorni yopishtiring. `TEST_RUN_FAIL` bo'lsa, sonlarning qaysi biri farq qilgani ko'rinadi.
+      render: text
+    validations:
+      required: true
+  - type: textarea
+    id: repro
+    attributes:
+      label: Tiklash qadamlari
+      value: |
+        1.
+        2.
+        3.
+    validations:
+      required: true
+  - type: checkboxes
+    id: checked
+    attributes:
+      label: Tekshirildi
+      options:
+        - label: Men `docs/` va mavjud issue'larda bir xil muammo yo'qligini qidirdim
+          required: true
+        - label: Men raqamlarni o'lchovdan yozdim (yodlab emas)
+          required: false

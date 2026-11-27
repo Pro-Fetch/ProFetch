@@ -28,36 +28,117 @@ versiya semver bo'yicha.
 
 ### Fixed
 
+- **Red-team hisoboti (2026-11-26, `arena/9cc02642-profetch`) bo'yicha to'qqiz tuzatish.** Har biri
+  reproduksiya bilan tekshirildi; hisobotda "tasdiqlanmagan" deyilgan joylar shunday yozildi.
+  - **D-1/D-2 — WebSocket.** `websocket_listen` guardga `URL.host`dan yig'ilgan manzilni berardi,
+    `parsed.host` esa userinfo'ni tashlab qo'yadi: `ws://foydalanuvchi:parol@host/` guard'dan
+    "kredentialsiz" o'tib, parol tool natijasida ochiq chiqardi. Endi asl `ws://` manzili guardga
+    beriladi (userinfo har qanday sxemada rad etiladi) va socket guard tasdiqlagan IP'ga **pin**
+    qilinadi (`pinnedLookup`) — uchinchi DNS javobi umuman so'ralmas ekan, rebinding oynasi qolmaydi.
+    O'lchangan: `pin-probe.invalid.test` (DNS'da yo'q) nomi bilan `ws` 8.22.0 ulanib xabar oladi;
+    `lookup` berilmasa — ENOTFOUND. Test: `websocket-pinning.test.ts` (8 ta).
+  - **D-4 — `anyOf` branch'i yarim talab qilinardi.** Branch ichidagi `required` `.some()` bilan
+    tekshirilardi, JSON-Schema esa `.every()` deydi: `pro_repo_audit({owner:'x'})` o'tib ketardi.
+    O'lchangan: 771 tool, 120 tasida `anyOf`, **5 tasida bir nechta kalitli branch** (`pro_repo_audit`,
+    `pro_color_contrast`, `pro_pdf_watermark`, `pro_pdf_remove_pages`, `pro_pdf_reorder`). Xato xabar
+    endi guruhi ko'rsatadi: `(owner va repo)`. Test: 7 ta.
+  - **D-12 — TLS rad etilishi "tarmoq xatosi" deb tanilmasdi.** `tests/helpers/liveGate.ts`da birorta
+    TLS imzosi yo'q edi, shuning uchun TLS-interceptsiyada `hostReachable('https://github.com/')`
+    **true** qaytib, test skip o'rniga qizil bo'lardi. Jonli o'lchov (shu mashinada): lokal
+    self-signed HTTPS serverga qarshi `hostReachable` endi `false`; yordamchi `cause` zanjirini
+    uch qatlamga o'qiydi. Qo'shimcha topilma: `UND_ERR_CONNECT_TIMEOUT` ("Connect Timeout Error")
+    umuman tanilmas edi — endi taniladi. Test: `live-gate.test.ts` 10 ta (bittasi haqiqiy TLS rad
+    etishini lokal sertifikat bilan tekshiradi).
+  - **D-3 — navbat byudjetsiz kutardi.** `executeTool` deadline'ni chaqiruv kelganda olardi, lekin
+    semaphore uni tekshirmasdi: permit kelgachgina "vaqt tugdi" deyilardi. Hisobot o'lchovi: 1000 ms
+    byudjet ~2382 ms da javob bergan. Endi `acquire(deadline)` navbatdanoq rad etadi (o'lchangan
+    javob: **1009 ms**), navbat chuqurligi cheklangan (`PRO_FETCH_MAX_QUEUE`, default 512 →
+    `OVERLOADED`), `executionStats()` `queued`/`queueByCategory`ni ko'rsatadi va navbatda rad etilgan
+    chaqiruv **retryable: true** (handler umuman boshlanmagan — yozuv takrorlanmaydi). Test:
+    `queue-deadline.test.ts` 4 ta.
+  - **D-5 — `batch_schedule` idi `sched:` + `Date.now()`.** Bir millisekunddagi ikki chaqiruv bitta id
+    oladi, ikkinchisi birinchi holatini ustiga yozadi. Endi seq + 4 tasodifiy hex; reja faqat shu
+    jarayonda yashashi natija matnida aytiladi va tayma unref qilinadi.
+  - **D-6 — `tag_create` xabarini hech kim bera olmas edi.** Handler `-m` uchun `message`ni o'qiydi,
+    sxema uni e'lon qilmagani uchun default-deny politsiyasi rad etardi va teg jimgina tayyor xabar
+    bilan yaratilardi. `message` sxemaga qo'shildi (`stash_push`da allaqachon bor edi — shuning uchun
+    ko'rinmasdi).
+  - **D-7 — `browser_type` matn argumenti e'lon qilinmagan edi.** Bundan yomoni: handler `input.text`ni
+    o'qiydi, fayl sxemasida esa faqat `url` va `selector` bor — `additionalProperties: false` bilan
+    chaqiruvchi matnni hech qanday nomda bera olmas, `fill('')` bo'sh maydon qo'yib "Matn kiritildi"
+    deb qaytardi. Endi `text`/`value`/`timeout_ms`/`session_id` e'lon qilingan, matn umuman berilmasa
+    **xato** qaytadi (`typeText()`), `timeout_ms` `fill()`ga yetkaziladi.
+  - **D-9 — keshda faqat yozuv soni cheklangan edi.** `maxEntries=5000` kalitlarni sanaydi, qiymatlar
+    esa javob jismi: 5000 × qancha chiqsa. Endi ikkinchi shift bor — bitta yozuv 4 000 000 belgidan
+    oshsa keshlanmaydi (eski yozuv saqlanadi, o'chirilmaydi), jami 64 000 000 belgidan oshsa
+    eski-avval chiqariladi, `cache.stats()` `chars`ni qaytaradi, `pro_fetch_cache_tune` `max_chars`ni
+    qabul qiladi. Bu ikki raqam tanlangan, o'lchanmagan — `stats` ko'rsatguncha shunday deyiladi.
+  - **D-11 — typecheck ratcheti bola jarayon chiqish kodiga qaramasdi.** `npx` topilmasa yoki `tsc`
+    o'zi yiqilsa stdout bo'sh bo'ladi → "0 xato" → yozilgan son ham 0 bo'lsa darvoza jimgina yashil
+    bo'lardi. Endi `run.error`, `status === null`, kutilmagan status va "exit 2, lekin hisoblanadigan
+    qator yo'q" holatlari o'lchovni rad etadi.
+  - **D-8 (hujjatlashtirildi, tuzatilmadi):** `withNetworkConcurrency` permitni **header** kelganda
+    qaytaradi — tana oqib turganda slot bo'sh. Bu tanlov kod yoniga yozildi: permitni tana tugaguncha
+    ushlab turish yo `Response` obyektini almashtirishni (`url`/`redirected`/`type` yo'qoladi) yo
+    undici interceptorini talab qiladi, sekin mijozga slotni ushlab turishga ruxsat berish esa limit
+    emas, DoS. Per-stream hajm chegarasi boshqa joyda: `downloadToFile` 512 MB, `stream_fetch`
+    `maxBytes`, `format.ts` 30 000 belgi.
+- **Brauzer paketi sxemalari kodga mos keltirildi.** Kategoriya lug'ati 42 ta `pro_browser_*` sxemasiga
+  tarmoq o'qimaydigan kalitlarni (masalan `url`) ulab berardi; aksincha, o'qilgan kalitlar hech joyda
+  e'lon qilinmagan: `browser_wait` `input.state`ni, `browser_extract_after_action` `input.attribute`ni,
+  `browser_open` `input.user_agent`ni o'qiydi — `additionalProperties: false` bilan bu "kutilayotgan
+  holatni ayta olmaysiz", "href o'qiy olmaysiz", "user-agent o'zgartira olmaysiz" degani edi. Endi
+  `BROWSER_TOOL_CONTRACTS` 15 ta toolga o'z shoxi o'qiydigan kalitlarini beradi. Uchinchi yillik
+  `required = []` qoidasi ham olib tashlandi: u to'qqiz toolning o'z e'lonini o'chirib tashlardi
+  (o'lchangan: `pro_browser_browser_press_key` faylda `['key']`, publik sxemada `[]`), natijada
+  kalitsiz chaqiruv "argument kerak" emas, "Brauzer sessiyasi yo'q" deb javob berardi. Test:
+  `browser-schema.test.ts` 6 ta. `source-resolver.ts`da `runBrowserAction` preamble'i endi
+  `switch`gacha o'qiladi: `const selector = string(input, 'selector')` switch'dan oldin turadi,
+  hisoblovchi esa uni ko'rmay `pro_browser_browser_hover: selector`ni "o'lik xususiyat" deb
+  ko'rsatar edi (yolg'on positive). `schema-narrowing.test.ts`dagi eski kutish ham tuzatildi — u
+  `browser_screenshot`da `max_chars` bo'lishini talab qilardi, bu o'lik xususiyatni qo'rib qo'yish edi
+  (screenshot fayl yo'lini qaytaradi; `runBrowserTool`da `max_chars` faqat `extract_after_action`
+  branch'ida o'qiladi — `browser-tools.ts:438`).
 - **Node 24 aborti: `better-sqlite3` 11.10.0 → 13.2.0.** Drayver 11'da prepared statement chirandiga
-    tushganda `RemoveEnvironmentCleanupHook: Assertion (env) != nullptr` bilan jarayon o'lar edi
-    (upstream WiseLibs/better-sqlite3#1515). O'lchangan: tirik feed'ni yuklash 6 martadan 6 tasida
-    uzildi, har safar boshqa qatorda; bitta uzoq yashovchi statement bilan 6/6 toza. Ustiga so'rovlar
-    ombori qo'shildi. Keyin CI'da yana noma'lum sabab bilan drayver topilmadi — endi `createRequire`
-    va dinamik import ikkalasi sinoladi, `ci.yml` esa yetishmasa lock'dagi versiyani ochiq o'rnatadi.
+  tushganda `RemoveEnvironmentCleanupHook: Assertion (env) != nullptr` bilan jarayon o'lar edi
+  (upstream WiseLibs/better-sqlite3#1515). O'lchangan: tirik feed'ni yuklash 6 martadan 6 tasida
+  uzildi, har safar boshqa qatorda; bitta uzoq yashovchi statement bilan 6/6 toza. Ustiga so'rovlar
+  ombori qo'shildi. Keyin CI'da yana noma'lum sabab bilan drayver topilmadi — endi `createRequire`
+  va dinamik import ikkalasi sinoladi, `ci.yml` esa yetishmasa lock'dagi versiyani ochiq o'rnatadi.
 - **`error.code` string bo'lmasligi mumkin edi.** `pro_fetch_download_file` GitHub release'ida
-    `AbortError` + `code = 20` qaytadi; outputSchema `string` talab qilgani uchun mijoz "xato" o'rniga
-    `Structured content does not match the tool's output schema` ko'rardi. `errorCodeOf()` sonni nom bilan
-    almashtiradi ("20" hech narsa demaydi), envelope va metadata bitta ifodadan yoziladi.
+  `AbortError` + `code = 20` qaytadi; outputSchema `string` talab qilgani uchun mijoz "xato" o'rniga
+  `Structured content does not match the tool's output schema` ko'rardi. `errorCodeOf()` sonni nom bilan
+  almashtiradi ("20" hech narsa demaydi), envelope va metadata bitta ifodadan yoziladi.
 - **Katta javob kesilganda JSON buzilardi.** `renderJsonBlock` 30 000 belgida matnni tilib
-    `...qisqartirildi` qo'shardi — hech kim parse qila olmas edi. Endi eng katta massiv siqiladi,
-    hisoblar (`matched`, `total`) saqlanadi va nimasi tushirib qoldirilgani yoziladi.
+  `...qisqartirildi` qo'shardi — hech kim parse qila olmas edi. Endi eng katta massiv siqiladi,
+  hisoblar (`matched`, `total`) saqlanadi va nimasi tushirib qoldirilgani yoziladi.
 - **Radius so'rovi jadvalning birinchi 5000 bekisini skanerlardi.** Norvegiya feed'da Osloga yaqin
-    bekalari o'sha 5000 ichiga tushmas, javob "hech narsa yo'q" bo'lardi. Endi chegara doirasi SQL'da,
-    indeks bilan; `matched`/`scanned`/`box` javobda ko'rsatiladi.
+  bekalari o'sha 5000 ichiga tushmas, javob "hech narsa yo'q" bo'lardi. Endi chegara doirasi SQL'da,
+  indeks bilan; `matched`/`scanned`/`box` javobda ko'rsatiladi.
 - **`closeRuntime` 33 soniya kutardi.** `agent.close()` keep-alive socketining o'z taymautiga qadar
-    kutashtiradi — Windows CI'da o'lchangan 33 296 ms. Endi 500 ms grace, so'ng `destroy()`.
+  kutashtiradi — Windows CI'da o'lchangan 33 296 ms. Endi 500 ms grace, so'ng `destroy()`.
 - **ENV_SKIP e'lon qilinib, skip qilinmay qolgan bloklar.** `crawl-queue` (5 blok) va `local-index`
-    (1 blok) drayver yo'qda ham ishlab, qizil natija berardi; gtfs suite'larida gate umuman yo'q edi.
+  (1 blok) drayver yo'qda ham ishlab, qizil natija berardi; gtfs suite'larida gate umuman yo'q edi.
 - **Eski raqamli izohlar:** `publish.yml`da "1980 test", `ci.yml`da "prebuilt binarlar ubuntu va
-    Windows uchun mavjud" (o'lchangan: Windows runner'da drayver yo'q edi), README'da yashil
-    "passing" badge (CI qizil turganida) va diagrammadagi "default profile" — kod defaulti `standard`,
-    tavsiya etilgani `smart`.
+  Windows uchun mavjud" (o'lchangan: Windows runner'da drayver yo'q edi), README'da yashil
+  "passing" badge (CI qizil turganida) va diagrammadagi "default profile" — kod defaulti `standard`,
+  tavsiya etilgani `smart`.
 
 ### Changed
 
 - README birinchi ekranidan bitta va'da va bitta haqiqiy input→output namunasi boshlanadi
-    (`pro_repo_audit`: 15 ichki chaqiruv, hammasi ok, 10,4 s, 5,2 KB — 2026-11-22 o'lchangan);
-    "771 tool" esa ikkinchi o'rinda.
+  (`pro_repo_audit`: 15 ichki chaqiruv, hammasi ok, 10,4 s, 5,2 KB — 2026-11-22 o'lchangan);
+  "771 tool" esa ikkinchi o'rinda.
+- **O'lik xususiyatlar soni kamaydi: 22 tool → 7 tool.** `npm run audit:schema` o'lchovi (shu o'zgarishdan
+  keyin): `extract` 5 tool/5 xususiyat, `archive` 1 tool/3 xususiyat, `crawl` 1 tool/1 xususiyat,
+  `browser` 0. Hisobotdagi 22 soni asosan browser paketiga tegishli edi va u shu sababli tuzatildi.
+- **MCP Registry nashri darvozaga qo'shildi.** `scripts/mcp-registry-metadata.mjs` (sof modul) +
+  `scripts/verify-mcp-registry.mjs` (CLI) endi `package.json`/`server.json`/npm'dagi nusxani bir-biri
+  bilan solishtiradi; `npm run check` buni tarmoqsiz tekshiradi, `publish.yml`ning yangi `registry` jobi
+  esa `--published` bilan nashrdan keyin qayta tekshirib, `mcp-publisher` (pin: v1.8.16, cosign bilan
+  tasdiqlangan) orqali yuboradi va ro'yxatdan qaytarib o'qiydi. Sabab: nashr qilingan 1.2.0'da
+  "761 tool" yozilgan, registr esa 771 ni hisoblaydi — bunday farqni release jobidan keyin emas,
+  oldidan bilish kerak.
 
 ### Changed
 
