@@ -37,7 +37,7 @@ import { spawn } from 'node:child_process';
 import { createRequire } from 'node:module';
 import path from 'node:path';
 import process from 'node:process';
-import { readFileSync, writeFileSync } from 'node:fs';
+import { readFileSync, writeFileSync, readdirSync } from 'node:fs';
 import { checkCounts, syncCountSites } from './count-sites.mjs';
 
 const require = createRequire(import.meta.url);
@@ -160,6 +160,33 @@ function syncReadmeBadges(reportedFiles, reportedTests) {
   return refused;
 }
 
+/**
+ * Which test files the run never reported on, by name.
+ *
+ * The runner has always compared *counts* — that is what caught "Tests 29 passed (78)" pretending to be
+ * a green build. But when CI fails, a count is not actionable: the annotations on the red jobs of
+ * 2026-11-27 said "only 1954 of 2066 tests completed" and "only 120 of 126 test files completed", and
+ * reading the six names required downloading the log, which needs a token this repository's read-only
+ * credential does not grant. So the names come out here instead, and `ci.yml` already turns each
+ * failure line into a check annotation that anyone can read.
+ *
+ * A file counts as reported if its path appears anywhere in the output — vitest prints a line per file
+ * whether it passed, failed or was skipped, and the declared-skip protocol prints it too.
+ */
+function missingTestFiles(output) {
+  const onDisk = [];
+  const walk = (dir) => {
+    for (const entry of readdirSync(path.join(root, dir), { withFileTypes: true })) {
+      const relative = `${dir}/${entry.name}`;
+      if (entry.isDirectory()) walk(relative);
+      else if (entry.name.endsWith('.test.ts')) onDisk.push(relative);
+    }
+  };
+  walk('tests');
+  const seen = new Set([...output.matchAll(/tests[\\/][^\s'"()]*\.test\.ts/g)].map((m) => m[0].replace(/\\/g, '/')));
+  return onDisk.filter((file) => !seen.has(file));
+}
+
 for (let attempt = 1; attempt <= MAX_ATTEMPTS; attempt++) {
   const { code, output } = await runVitest(attempt);
   process.stdout.write(output);
@@ -263,15 +290,21 @@ for (let attempt = 1; attempt <= MAX_ATTEMPTS; attempt++) {
   const onlyEnvironmentFault = result.nativeAbort && result.failedTests === 0 && result.failedFiles === 0;
 
   if (onlyEnvironmentFault && attempt < MAX_ATTEMPTS) {
+    const missing = missingTestFiles(output);
     console.warn(
       `note: attempt ${attempt}/${MAX_ATTEMPTS} was cut short by the native teardown abort ` +
-        `(no assertion failed); retrying.`,
+        `(no assertion failed, ${missing.length} file(s) never reported); retrying.`,
     );
+    if (missing.length) console.warn(`note: never finished: ${missing.slice(0, 20).join(', ')}`);
     continue;
   }
 
   console.error('TEST_RUN_FAIL');
   for (const failure of result.failures) console.error('- ' + failure);
+  const missing = missingTestFiles(output);
+  if (missing.length) {
+    console.error(`- ${missing.length} fayl hech narsa hisobot qilmadi: ${missing.slice(0, 20).join(', ')}`);
+  }
   if (result.nativeAbort) {
     console.error(
       '- a native abort during worker teardown cut the run short; this is the Node 24 ' +
