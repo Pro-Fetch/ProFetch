@@ -332,8 +332,17 @@ function switchChain(source: string, label: string, siblings?: Map<string, strin
 }
 
 /** Reads performed before any branch, which apply to every tool the dispatcher serves. */
-function preamble(region: string): string {
-  const boundaries = [...region.matchAll(/\n\s*(?:switch\s*\(|if\s*\(\s*(?:name|action)\s*===)/g)];
+function preamble(region: string, mode: 'first-branch' | 'switch' = 'first-branch'): string {
+  // `first-branch` is right for an `if (name === ...)` chain, where the first branch is also the start of
+  // the dispatching. For a function that handles a few actions early and then reaches a `switch`, cutting
+  // at the first `if (action === ...)` drops everything between - and in `runBrowserAction` that is where
+  // the shared reads live: `const selector = string(input, 'selector')` sits above the switch, so every
+  // action after it genuinely takes a selector while each branch says only `locator(selector)`. Truncating
+  // there reported `pro_browser_browser_hover: selector` as a dead property the tool could not use.
+  const boundaries =
+    mode === 'switch'
+      ? [...region.matchAll(/\n\s*switch\s*\(/g)]
+      : [...region.matchAll(/\n\s*(?:switch\s*\(|if\s*\(\s*(?:name|action)\s*===)/g)];
   return region.slice(0, boundaries.length ? boundaries[0].index : 600);
 }
 
@@ -368,7 +377,7 @@ const browserByAction = new Map<string, string>();
 const browserToolAt = coreModules.get('browser-tools') ?? '';
 if (browserToolAt.includes('runBrowserAction')) {
   const region = browserToolAt.slice(browserToolAt.indexOf('export async function runBrowserAction'));
-  const shared = preamble(region);
+  const shared = preamble(region, 'switch');
   const siblings = functionsIn(browserToolAt);
   for (const [action, body] of switchChain(region, 'action', siblings)) {
     browserByAction.set(action, withHelpers(shared + '\n' + body, siblings, 2, uniqueCoreFunctions));

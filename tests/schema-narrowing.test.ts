@@ -144,18 +144,25 @@ describe('shared dispatchers resolve per tool, not per pack', () => {
 
   it('declares inputs the code reads, so a caller can actually supply them', () => {
     // The inverse of the check below, and the reason it exists: `readBinarySource` reads
-    // `str(input, 'base64', 'data_base64')` and the browser dispatcher reads `input.max_chars` for
-    // every tool it serves, but neither was in `SHARED_SCHEMA_PROPERTIES` or the category
-    // vocabulary. With `additionalProperties: false` a conforming client could not send them at all.
+    // `str(input, 'base64', 'data_base64')` and the browser dispatcher reads `input.max_chars`, but
+    // neither was in `SHARED_SCHEMA_PROPERTIES` or the category vocabulary. With
+    // `additionalProperties: false` a conforming client could not send them at all.
     const pdf = tool('pro_fetch_pdf_to_text');
     expect(pdf.inputSchema.properties).toHaveProperty('data_base64');
     const pdfAlternatives = ((pdf.inputSchema.anyOf ?? []) as Array<{ required: string[] }>).map((e) => e.required[0]);
     expect(pdfAlternatives).toContain('data_base64');
 
-    for (const name of ['pro_browser_browser_extract_after_action', 'pro_browser_browser_screenshot']) {
-      expect(properties(name), name).toContain('max_chars');
-    }
+    // `max_chars` is read where a tool returns clipped text — the `browser_extract_after_action` branch
+    // (`Number(input.max_chars ?? 20000)`, browser-tools.ts:438) and every tool served by
+    // `runBrowserAction`, which clips in its preamble (browser-tools.ts:480). This assertion used to list
+    // `pro_browser_browser_screenshot` with them, and that was wrong twice over: the tool is served by
+    // `runBrowserTool`, whose screenshot branch returns a file path and reads no `max_chars` at all. The
+    // line was pinning a dead property — the same category of mistake the check below exists to catch,
+    // caught here by reading the branch instead of the category.
+    expect(properties('pro_browser_browser_extract_after_action')).toContain('max_chars');
+    expect(properties('pro_browser_browser_extract_after_action')).toContain('attribute');
     expect(properties('pro_browser_browser_screenshot')).toContain('output_path');
+    expect(properties('pro_browser_browser_screenshot')).not.toContain('max_chars');
   });
 
   it('every tool in the registry rejects properties it does not declare', () => {

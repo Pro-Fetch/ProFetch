@@ -536,6 +536,16 @@ const SHARED_SCHEMA_PROPERTIES: Record<string, unknown> = {
   script: { type: 'string', description: 'Browser sahifasida bajariladigan JavaScript' },
   code: { type: 'string', description: 'Kod yoki JavaScript source' },
   session_id: { type: 'string', description: 'Vaqtinchalik session identifikatori' },
+  // Read by the browser dispatcher and by nothing in the shared table: `browser_wait` takes
+  // `string(input, 'state', 'visible')` and `browser_extract_after_action` takes
+  // `string(input, 'attribute')`. Neither key was in `SHARED_SCHEMA_PROPERTIES` nor in the browser
+  // vocabulary, so `additionalProperties: false` refused them — a caller could not wait for a hidden
+  // element and could not read `href`, which are the two things those tools exist to do.
+  state: { type: 'string', description: 'Kutilayotgan element holati (visible/hidden/attached/detached)' },
+  attribute: { type: 'string', description: "O'qiladigan HTML atributi (masalan href)" },
+  // `newGuardedContext` builds the context with `string(input, 'user_agent') || BROWSER_UA`, so a caller
+  // who wanted a different agent could not ask for one — the key was read and never declared.
+  user_agent: { type: 'string', description: 'Brauzer user-agent qatori' },
   action: { type: 'string', description: 'Amal: list, add, pop, set, delete, clear, pause yoki resume' },
   fields: {
     type: 'object',
@@ -681,6 +691,71 @@ const SHARED_SCHEMA_PROPERTIES: Record<string, unknown> = {
   mechanism: { type: 'string', description: 'Tekshiriladigan mexanizm' },
 };
 
+/**
+ * What each `runBrowserTool`-served tool actually reads, keyed by tool name.
+ *
+ * The browser category publishes a shared vocabulary (`url`, `selector`, `xpath`, `key`, `button`,
+ * `fields`, `headers`, …) onto every tool in it, which is how a schema ends up advertising arguments the
+ * code never looks at. The red-team pass of 2026-11-26 counted 15 browser tools carrying around 57 of
+ * those dead properties; the mirror image is worse and was found the same way — `browser_wait` reads
+ * `input.state` and `browser_extract_after_action` reads `input.attribute`, and neither key was declared
+ * anywhere, so with `additionalProperties: false` a caller could not wait for a hidden element or read an
+ * `href`. The tools below therefore get exactly the keys their own branch in `runBrowserTool` touches.
+ *
+ * `required` comes from the same reading. It used to be assigned by a rule that mapped the whole category
+ * to `[]` except for three names, which wiped the honest list nine other browser tools declared in their
+ * own files (measured: `pro_browser_browser_press_key` declared `['key']` and published `[]`), and it made
+ * a missing argument arrive as "session not found" rather than as the caller's mistake.
+ *
+ * A key that no branch reads is deliberately absent even when the tool could in principle accept it: an
+ * argument the schema offers and the code ignores is the bug being fixed here.
+ */
+const BROWSER_TOOL_CONTRACTS: Record<
+  string,
+  { properties: string[]; required?: string[]; anyOf?: Array<{ required: string[] }> }
+> = {
+  pro_browser_browser_open: {
+    properties: ['url', 'session_id', 'timeout_ms', 'width', 'height', 'user_agent'],
+    required: ['url'],
+  },
+  pro_browser_browser_close: { properties: ['session_id'] },
+  pro_browser_browser_click: { properties: ['session_id', 'selector', 'timeout_ms'], required: ['selector'] },
+  pro_browser_browser_type: {
+    properties: ['session_id', 'selector', 'text', 'value', 'timeout_ms'],
+    required: ['selector'],
+  },
+  pro_browser_browser_form_fill: {
+    properties: ['session_id', 'fields', 'submit_selector', 'wait_after_submit'],
+  },
+  pro_browser_browser_login_session: {
+    properties: [
+      'session_id',
+      'fields',
+      'username_selector',
+      'password_selector',
+      'username',
+      'password',
+      'submit_selector',
+      'wait_after_submit',
+      'storage_state_path',
+    ],
+  },
+  pro_browser_browser_scroll: { properties: ['session_id', 'amount'] },
+  pro_browser_browser_wait: { properties: ['session_id', 'selector', 'state', 'timeout_ms', 'wait_ms'] },
+  pro_browser_browser_extract_after_action: {
+    properties: ['session_id', 'selector', 'attribute', 'max_chars'],
+  },
+  pro_browser_browser_evaluate_js: {
+    properties: ['session_id', 'script', 'code'],
+    anyOf: [{ required: ['script'] }, { required: ['code'] }],
+  },
+  pro_browser_browser_console_log: { properties: ['session_id', 'limit'] },
+  pro_browser_browser_network_log: { properties: ['session_id', 'limit'] },
+  pro_browser_browser_device_emulate: { properties: ['session_id', 'width', 'height'] },
+  pro_browser_browser_screenshot: { properties: ['session_id', 'selector', 'output_path', 'full_page'] },
+  pro_browser_browser_print_pdf: { properties: ['session_id', 'output_path', 'format'] },
+};
+
 function applyCategorySchema(def: ToolDefinition): void {
   if (!CATEGORY_SCHEMA_CATEGORIES.has(def.category)) return;
   const properties = def.inputSchema.properties ?? {};
@@ -753,12 +828,21 @@ function applyCategorySchema(def: ToolDefinition): void {
     delete def.inputSchema.required;
     def.inputSchema.anyOf = ['url', 'text', 'content', 'data', 'base64'].map((key) => ({ required: [key] }));
   }
-  if (def.category === 'browser') {
-    def.inputSchema.required = def.name.endsWith('_browser_open')
-      ? ['url']
-      : def.name.endsWith('_browser_click') || def.name.endsWith('_browser_type')
-        ? ['selector']
-        : [];
+  const browserContract = def.category === 'browser' ? BROWSER_TOOL_CONTRACTS[def.name] : undefined;
+  if (browserContract) {
+    // Exactly the keys this tool's own branch touches, in the order the caller should read them. A key
+    // missing from both the file and the shared table is skipped rather than published with a made-up
+    // description.
+    const published = properties as Record<string, unknown>;
+    def.inputSchema.properties = Object.fromEntries(
+      browserContract.properties
+        .map((key) => [key, published[key] ?? SHARED_SCHEMA_PROPERTIES[key]])
+        .filter((entry) => entry[1] !== undefined),
+    );
+    if (browserContract.required) def.inputSchema.required = browserContract.required;
+    else delete def.inputSchema.required;
+    if (browserContract.anyOf) def.inputSchema.anyOf = browserContract.anyOf;
+    else delete def.inputSchema.anyOf;
   }
   const i18nRequired = def.category === 'i18n' ? I18N_TOOL_REQUIREMENTS[def.name] : undefined;
   if (i18nRequired) {
@@ -1091,16 +1175,24 @@ const HARMLESS_PARAM =
  * Applied to the message text rather than at each throw site, because the sites cannot be audited in
  * advance: a URL reaches these messages from the caller's input, from an upstream response, and from
  * libraries with their own wording.
+ *
+ * `ws://` and `wss://` are in the pattern because a WebSocket address carries credentials the same way an
+ * HTTP one does, and `pro_fetch_websocket_listen` prints the address it listened to in its *success* text —
+ * the error path alone was not enough to cover it.
+ *
+ * Exported so a tool that prints a URL it was handed applies one policy rather than inventing a second one.
  */
-function redactUrlsInText(message: string): string {
-  return message.replace(/\bhttps?:\/\/[^\s'"<>)\]]+/gi, (whole) => {
-    const authority = /^(https?:\/\/)([^/?#]*)/i.exec(whole);
+export function redactUrlsInText(message: string): string {
+  return message.replace(/\b(?:https?|wss?):\/\/[^\s'"<>)\]]+/gi, (whole) => {
+    const authority = /^(?:(?:https?|wss?):\/\/)([^/?#]*)/i.exec(whole);
     let out = '';
     let rest = whole;
     if (authority) {
-      const host = authority[2] as string;
-      if (host.includes('@')) out += (authority[1] as string) + '[REDACTED]@' + host.slice(host.lastIndexOf('@') + 1);
-      else out += (authority[1] as string) + host;
+      // `://` is the separator in all four schemes, and its position is the end of `scheme://` itself.
+      const scheme = whole.slice(0, whole.indexOf('://') + 3);
+      const host = authority[1] as string;
+      if (host.includes('@')) out += scheme + '[REDACTED]@' + host.slice(host.lastIndexOf('@') + 1);
+      else out += scheme + host;
       rest = whole.slice((authority[0] as string).length);
     }
 

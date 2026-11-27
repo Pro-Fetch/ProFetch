@@ -59,6 +59,22 @@ function sessionId(input: Input): string {
   return string(input, 'session_id', 'default');
 }
 
+/**
+ * What `browser_type` should put in the field, or `undefined` when the caller named no text at all.
+ *
+ * `value` is accepted as well as `text` because the published schema for this tool named neither, and a
+ * caller who guessed `value` (the word Playwright's own docs use for a filled field) must not be the
+ * reason nothing was typed. `text` wins when both are given, since it is the name in the schema now.
+ *
+ * Exported because the distinction between "empty text" and "no text" is the part worth testing, and a
+ * test that has to launch Chromium to reach it will not run on a machine without a browser.
+ */
+export function typeText(input: Input): string | undefined {
+  const raw = input.text !== undefined ? input.text : input.value;
+  if (raw === undefined || raw === null) return undefined;
+  return typeof raw === 'string' ? raw : String(raw);
+}
+
 /** Whether the optional Playwright dependency can be loaded on this platform.
  *
  * Playwright is an `optionalDependencies` entry, so it is legitimately absent — for example on a
@@ -355,8 +371,14 @@ export async function runBrowserTool(toolName: string, input: Input): Promise<To
   }
   if (name === 'browser_type') {
     if (!selector) throw new Error('selector parametri kerak');
-    await page.locator(selector).fill(string(input, 'text'));
-    return result('Matn kiritildi: ' + selector);
+    const wanted = typeText(input);
+    // Filling an empty string is a legitimate instruction — it clears a field — but *no instruction* is
+    // not. The tool used to do exactly that and report success, because the schema it published never
+    // declared the text argument, so nothing could be typed.
+    if (wanted === undefined)
+      throw new Error('Nima yozish kerak? `text` (yoki `value`) berilmadi. Maydonni tozalash uchun `text: ""` bering.');
+    await page.locator(selector).fill(wanted, { timeout: Number(input.timeout_ms ?? 10000) });
+    return result('Matn kiritildi: ' + selector + ' (' + wanted.length + ' belgi)');
   }
   if (name === 'browser_form_fill' || name === 'browser_login_session') {
     let fields = input.fields;
