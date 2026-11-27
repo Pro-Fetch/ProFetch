@@ -112,6 +112,39 @@ function editDistance(a: string, b: string): number {
   return row[b.length];
 }
 
+/**
+ * Whether one `anyOf` branch is satisfied.
+ *
+ * JSON-Schema semantics: a branch is an object schema, and its `required` is a conjunction —
+ * `{required:['owner','repo']}` means *owner and repo*, while the `anyOf` around it means *this branch or
+ * that one*. The check used to be `.some` on the inner list, so a branch declaring two keys was satisfied
+ * by one of them and `pro_repo_audit({owner:'x'})` — which names no repository and no complete pair —
+ * passed the gate and reached the handler as half an address. A red-team pass found it 2026-11-26, and
+ * the registry was measured afterwards: 771 tools, 120 of them declaring `anyOf`, 5 with a multi-key
+ * branch — `pro_repo_audit` (owner+repo), `pro_pdf_watermark` (url+text), `pro_pdf_remove_pages`
+ * (url+pages), `pro_pdf_reorder` (url+order), `pro_color_contrast` (foreground+background).
+ *
+ * A branch that declares nothing is not "satisfied by everything": it is no requirement at all, so it
+ * does not rescue a call. That keeps the old behaviour for `required: []`, which `.every` alone would
+ * have turned into a pass.
+ */
+function branchIsSatisfied(branch: { required?: unknown }, input: Record<string, unknown>): boolean {
+  const names = Array.isArray(branch?.required) ? (branch.required as string[]) : [];
+  if (names.length === 0) return false;
+  return names.every((key) => {
+    const value = input[key];
+    return value !== undefined && value !== null && String(value).trim() !== '';
+  });
+}
+
+/** How a set of branches is described to the caller: each branch as a group, the branches as choices. */
+function describeBranches(alternatives: Array<{ required?: unknown }>): string {
+  const branches = alternatives
+    .map((branch) => (Array.isArray(branch?.required) ? (branch.required as string[]) : []))
+    .filter((names) => names.length > 0);
+  return branches.map((names) => (names.length > 1 ? `(${names.join(' va ')})` : names[0])).join(' yoki ');
+}
+
 export function assertRequiredPresent(
   tool: Pick<ToolDefinition, 'name' | 'inputSchema'>,
   input: Record<string, unknown>,
@@ -129,21 +162,12 @@ export function assertRequiredPresent(
   // So the check is "did anything satisfy a declared requirement", not "is `required` non-empty".
   if (!required || required.length === 0) {
     if (!alternatives || alternatives.length === 0) return;
-    const satisfied = alternatives.some((branch) =>
-      (Array.isArray(branch?.required) ? (branch.required as string[]) : []).some(
-        (key) => input[key] !== undefined && input[key] !== null && String(input[key]).trim() !== '',
-      ),
-    );
+    const satisfied = alternatives.some((branch) => branchIsSatisfied(branch, input));
     if (satisfied) return;
     if (isNestedCallTool(tool)) return;
-    const named = alternatives
-      .map((branch) => (Array.isArray(branch?.required) ? (branch.required as string[]) : []))
-      .filter((names) => names.length > 0);
-    const options = [...new Set(named.flat())];
+    const described = describeBranches(alternatives);
     throw new RequiredArgumentError(
-      options.length > 0
-        ? `majburiy argumentlardan kamida bittasi kerak: ${options.join(' yoki ')}.`
-        : 'majburiy argumentlar berilmadi.',
+      described ? `majburiy argumentlardan biri to‘liq kerak: ${described}.` : 'majburiy argumentlar berilmadi.',
     );
   }
 
@@ -154,21 +178,11 @@ export function assertRequiredPresent(
   // keys below. The old code returned the moment `anyOf` existed, silently dropping the `required`
   // enforcement for tools that declared both.
   if (alternatives && alternatives.length > 0) {
-    const satisfied = alternatives.some((branch) =>
-      (Array.isArray(branch?.required) ? (branch.required as string[]) : []).some(
-        (key) => input[key] !== undefined && input[key] !== null && String(input[key]).trim() !== '',
-      ),
-    );
+    const satisfied = alternatives.some((branch) => branchIsSatisfied(branch, input));
     if (!satisfied) {
-      const options = [
-        ...new Set(
-          alternatives.map((branch) => (Array.isArray(branch?.required) ? (branch.required as string[]) : [])).flat(),
-        ),
-      ];
+      const described = describeBranches(alternatives);
       throw new RequiredArgumentError(
-        options.length > 0
-          ? `majburiy argumentlardan kamida bittasi kerak: ${options.join(' yoki ')}.`
-          : 'majburiy argumentlar berilmadi.',
+        described ? `majburiy argumentlardan biri to‘liq kerak: ${described}.` : 'majburiy argumentlar berilmadi.',
       );
     }
   }
