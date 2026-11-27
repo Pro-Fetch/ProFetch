@@ -45,13 +45,48 @@ const SYNC = process.argv.includes('--sync');
 /** One config, one command: the same invocation a person would run by hand. */
 const COMMAND = 'tsc -p tsconfig.check.json --pretty false';
 
+/**
+ * Stop rather than report a number that was never measured.
+ *
+ * The ratchet compares a recorded count with a measured one, so the one thing it must not do is measure
+ * zero because nothing ran. A red-team pass noted 2026-11-26 that the child process's exit was not looked
+ * at: with `shell: true` a missing `npx`, an ENOBUFS on the captured output, or a `tsc` that died on its
+ * own all produce empty stdout, which reads here as "0 type errors" — a false pass, and on a day the
+ * record happened to be 0 as well, an invisible one.
+ */
+function bail(reason) {
+  console.error('TYPE_DEBT_FAIL');
+  console.error('- o‘lchov rad etildi: ' + reason);
+  console.error(
+    '- Darvoza son ko‘rmagan narsani 0 deb yozmaydi. `npx tsc -p tsconfig.check.json` ni qo‘lda ishlab ko‘ring.',
+  );
+  process.exit(1);
+}
+
 function measure() {
   const run = spawnSync('npx', COMMAND.split(' '), {
     cwd: root,
     encoding: 'utf8',
     shell: true,
     maxBuffer: 64 * 1024 * 1024,
+    // Observed, not theorised: a full `npm run check` sat on this step for fifteen minutes on a loaded
+    // machine and left no `tsc` process behind. `npx` asks before it installs anything, and with an
+    // inherited stdin that question waits forever inside a synchronous spawn — the gate does not fail, it
+    // stops existing. `ignore` turns the question into an error the checks below can see, and the timeout
+    // covers every other way a child can refuse to come back.
+    stdio: ['ignore', 'pipe', 'pipe'],
+    timeout: 480_000,
   });
+  if (run.error) bail('bola jarayon xato berdi: ' + run.error.message);
+  if (run.status === null || run.status === undefined)
+    bail('tsc chiqish kodini bildirmadi (signal: ' + (run.signal ?? 'yo‘q') + ') — bu o‘lchov emas.');
+  // tsc exits 2 when a tree has type errors and 0 when it has none; 1 (and anything else) is a usage or
+  // project failure, where the printed text is not an error list to count.
+  if (run.status !== 0 && run.status !== 2)
+    bail(
+      `tsc chiqish kodi ${run.status} — tip xatolari ro‘yxati chiqmadi. Chiqish: ${(run.stdout ?? run.stderr ?? '').slice(0, 240)}`,
+    );
+
   const out = (run.stdout ?? '') + (run.stderr ?? '');
   const files = {};
   for (const line of out.split('\n')) {
@@ -61,7 +96,14 @@ function measure() {
     const file = match[1].replace(/\\/g, '/');
     files[file] = (files[file] ?? 0) + 1;
   }
-  return { files, total: Object.values(files).reduce((sum, n) => sum + n, 0) };
+  const total = Object.values(files).reduce((sum, n) => sum + n, 0);
+  // Exit 2 promises at least one line in the agreed format. Finding none means the output was truncated or
+  // the wording changed — either way, counting it would understate the debt.
+  if (run.status === 2 && total === 0)
+    bail(
+      'tsc xatolar bilan chiqdi (kod 2), lekin hisoblab bo‘ladigan birorta qator topilmadi — chiqish formati o‘zgargan bo‘lishi mumkin.',
+    );
+  return { files, total };
 }
 
 const measured = measure();
