@@ -314,3 +314,77 @@ jobs:
         run: |
           echo "https://www.npmjs.com/package/@pro-fetch/mcp/v/${{ needs.build.outputs.version }}"
           echo "attestation check: gh attestation verify ${{ needs.build.outputs.tarball }} --repo Pro-Fetch/ProFetch"
+
+  # A second, independent surface. npm answers `npm install`; the MCP Registry answers the clients that
+  # search for servers, and several directories crawl it rather than GitHub. Publishing there is NOT a
+  # pull request to the registry repository — its README says adding `server.json` there does nothing — it
+  # is `mcp-publisher publish` run from this project, authenticated by the runner's GitHub OIDC identity,
+  # which is what proves the `io.github.<account>/…` namespace.
+  #
+  # Two orderings are deliberate. The registry validates that the package it points at exists and carries
+  # the same `mcpName`, so this job needs `publish`, not merely `build`. And the registry's own docs
+  # recommend a GitHub-hosted runner for public repositories, because a self-hosted one can be reached by
+  # jobs that fork PRs can schedule — the opposite of where the npm call runs, which is a host-runner
+  # compromise forced by npm ignoring a granular token's 2FA bypass (npm/cli#8869).
+  registry:
+    name: Publish to the MCP Registry
+    needs: [build, publish]
+    runs-on: ubuntu-latest
+    permissions:
+      id-token: write # the credential is the runner's GitHub identity; nothing is stored, nothing expires
+      contents: read
+    env:
+      # Pinned, and its Sigstore bundle is verified before the binary is unpacked. `latest` would let the
+      # tool that holds our namespace change underneath us between two releases.
+      MCP_PUBLISHER_VERSION: v1.8.16
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install cosign
+        uses: sigstore/cosign-installer@6f9f17788090df1f26f669e957deba6 # v4.1.2
+
+      - name: Download and verify mcp-publisher
+        run: |
+          set -euo pipefail
+          os="$(uname -s | tr '[:upper:]' '[:lower:]')"
+          arch="$(uname -m | sed 's/x86_64/amd64/;s/aarch64/arm64/')"
+          archive="mcp-publisher_${os}_${arch}.tar.gz"
+          base="https://github.com/modelcontextprotocol/registry/releases/download/${MCP_PUBLISHER_VERSION}"
+          curl --fail --location --silent --show-error -o "$archive" "$base/$archive"
+          curl --fail --location --silent --show-error -o "$archive.sigstore.json" "$base/$archive.sigstore.json"
+          cosign verify-blob \
+            --bundle "$archive.sigstore.json" \
+            --certificate-identity "https://github.com/modelcontextprotocol/registry/.github/workflows/release.yml@refs/tags/${MCP_PUBLISHER_VERSION}" \
+            --certificate-oidc-issuer "https://token.actions.githubusercontent.com" \
+            "$archive"
+          tar xzf "$archive" mcp-publisher
+          chmod +x mcp-publisher
+          ./mcp-publisher --help >/dev/null
+          echo "publisher ready: ${MCP_PUBLISHER_VERSION}"
+
+      - name: Check what this would publish
+        run: node scripts/verify-mcp-registry.mjs --published
+
+      - name: Authenticate to the MCP Registry
+        run: ./mcp-publisher login github-oidc
+
+      - name: Publish server metadata
+        run: ./mcp-publisher publish
+
+      # Published is not the same as listed. Ask the registry, from the outside, whether it now answers
+      # for this name — the same query a client makes.
+      - name: Verify it is listed
+        run: |
+          name="$(node -p "require('./server.json').name")"
+          for i in 1 2 3 4 5 6; do
+            body="$(curl -fsS "https://registry.modelcontextprotocol.io/v0.1/servers?search=${name}" || true)"
+            if printf '%s' "$body" | grep -q "${name}"; then
+              echo "LISTED: ${name}"
+              exit 0
+            fi
+            echo "not listed yet (attempt $i)"
+            sleep 10
+          done
+          echo "::error::published, but the registry does not list ${name} yet — check the publish step above"
+          exit 1
