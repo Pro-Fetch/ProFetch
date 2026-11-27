@@ -93,6 +93,40 @@ export function setSourceResolver(resolver: Resolver): void {
 }
 
 /**
+ * The source with the things that are not reads removed: comments and module specifiers.
+ *
+ * Two measured reasons. Every tool file imports `../../core/format.js` and carries a comment saying
+ * "callers such as `format.md` pass it from tool", and the matcher below looks for the bare word
+ * `format` with word boundaries — so `format` could never be narrowed away, in any tool, whatever the
+ * handler did: `pro_fetch_css_select`, `regex_extract`, `main_content_detect`, `comment_strip` and
+ * `footnote_extract` all advertise it and none reads it (no `input.format`, `p.format` or `'format'`
+ * anywhere in `src/tools/extract` or `core/source-from.ts`). A filename and a sentence about a filename
+ * are not reads of a caller's argument.
+ *
+ * Only whole-line comments and block comments go, plus `import` lines and string specifiers. Quoted
+ * property names — `string(input, 'format')` — are exactly what the matcher must find, and they survive.
+ * Trailing inline comments are left alone: still loose, and removing them safely needs a real tokenizer.
+ */
+const codeView = new Map<string, string>();
+
+function codeWithoutModulePaths(source: string): string {
+  const cached = codeView.get(source);
+  if (cached !== undefined) return cached;
+  const stripped = source
+    .replace(/\/\*[\s\S]*?\*\//g, '')
+    .replace(/^[ \t]*\/\/.*$/gm, '')
+    .replace(/^\s*import[^\n]*$/gm, '')
+    .replace(/\bfrom\s+['"][^'"]+['"]/g, 'from')
+    .replace(/\brequire\(\s*['"][^'"]+['"]\s*\)/g, 'require()');
+  // A plain Map, not a WeakMap: the keys are strings, and a tool's resolved source is often the same
+  // dispatcher text shared by dozens of tools, so the cache stays small. The cap only keeps a
+  // long-lived server from accumulating one entry per distinct source forever.
+  if (codeView.size > 4096) codeView.clear();
+  codeView.set(source, stripped);
+  return stripped;
+}
+
+/**
  * Whether the resolved source mentions a property at all.
  *
  * Loose on purpose: it matches the bare word anywhere, so keeping a property the code does not really
@@ -100,12 +134,22 @@ export function setSourceResolver(resolver: Resolver): void {
  * a too-narrow one rejects a valid call - and `readsPropertyStrictly` covers the places where
  * precision is required. Exported so the invariant can be asserted with the same definition the
  * runtime and `npm run audit:schema` both use.
+ *
+ * The looseness has one boundary, and it is the one that was lying: comments and module specifiers are
+ * removed first (see `codeWithoutModulePaths`), because a filename or a sentence about it is not a
+ * caller's argument.
  */
 export function readsProperty(source: string, property: string): boolean {
   const short = property.replace(/_number$/, '');
+  const code = codeWithoutModulePaths(source);
   for (const needle of [property, short, `input.${property}`, `p.${property}`, `'${property}'`]) {
     if (needle.includes('.') && !source.includes(needle)) continue;
-    if (new RegExp(`(?<![\\w])${needle.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![\\w])`).test(source)) return true;
+    if (
+      new RegExp(`(?<![\\w])${needle.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![\\w])`).test(
+        needle.includes('.') ? source : code,
+      )
+    )
+      return true;
   }
   // Shared source readers, same rule as in `readsPropertyStrictly`. The audit uses this one, so the
   // rule has to be here as well or the two disagree about the same tool.
