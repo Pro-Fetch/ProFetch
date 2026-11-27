@@ -486,7 +486,11 @@ const gitActions: Array<[string, string, string[], string[]]> = [
   ['branch_delete', 'Delete branch', ['branch', 'confirm'], ['branch', 'confirm']],
   ['branch_switch', 'Switch branch', ['branch', 'confirm'], ['branch', 'confirm']],
   ['tag_list', 'List tags', ['limit'], []],
-  ['tag_create', 'Create annotated tag', ['name', 'revision', 'confirm'], ['name', 'confirm']],
+  // `message` is read by the handler (`-m` for the annotated tag) and has to be declared, or the
+  // unknown-argument policy refuses it and the tag is created with the built-in message instead —
+  // reported by the red-team pass of 2026-11-26 as "the user can never set a tag message". `stash_push`
+  // below declares the same key, which is why the drift was invisible: the pair looked consistent.
+  ['tag_create', 'Create annotated tag', ['name', 'revision', 'message', 'confirm'], ['name', 'confirm']],
   ['stash_list', 'List stashes', ['limit'], []],
   ['stash_push', 'Stash tracked changes', ['message', 'confirm'], ['confirm']],
   ['stash_pop', 'Apply latest stash', ['confirm'], ['confirm']],
