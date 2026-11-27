@@ -5,6 +5,10 @@ import { estimateTokens, clipToTokens } from '../../core/chunker.js';
 import { cache } from '../../core/cache.js';
 import { bucketsSnapshot } from '../../core/ratelimit.js';
 import { tail } from '../../core/log.js';
+import { randomUUID } from 'node:crypto';
+
+/** Counts scheduled batches in this process, so two calls in one millisecond cannot share an id. */
+let scheduleSequence = 0;
 
 /**
  * pro_fetch_batch_schedule — Schedule a batch fetch for later
@@ -36,13 +40,18 @@ export default defineTool({
     const requested = Number(p.delay_ms ?? 5000);
     const delay = Number.isFinite(requested) ? Math.min(Math.max(requested, 0), 86_400_000) : 5000;
 
-    const id = 'sched:' + Date.now();
+    // `sched:` + `Date.now()` was the whole identity, so two calls in the same millisecond got the same
+    // id and the second one's status overwrote the first — reported by a red-team pass on 2026-11-26 and
+    // reproduced there with a fake clock. A sequence counter makes the id unique per process and
+    // monotonic, which is what a caller reading a list of ids wants; four random hex characters cover the
+    // case the counter cannot, because the cache this writes to is shared with other processes.
+    const id = 'sched:' + Date.now() + ':' + (++scheduleSequence).toString(36) + ':' + randomUUID().slice(0, 4);
     cache.put(
       id,
       JSON.stringify({ urls, runAt: new Date(Date.now() + delay).toISOString(), status: 'kutilmoqda' }),
       86_400_000,
     );
-    setTimeout(() => {
+    const timer = setTimeout(() => {
       import('../../core/fetcher.js')
         .then(({ fetchBatch }) => fetchBatch(urls))
         .then((res) =>
@@ -71,6 +80,20 @@ export default defineTool({
           );
         });
     }, delay);
-    return result('? ' + urls.length + ' URL ' + Math.round(delay / 1000) + 's dan keyin yuklanadi (id: ' + id + ')');
+    // The timer is unref'd on purpose. A scheduled batch may be a day away (`delay_ms` accepts
+    // 86 400 000), and a ref'd timer of that length is an event-loop handle that keeps an idle server
+    // from exiting — the same class of thing `closeRuntime` was written for. What it costs is honesty:
+    // the plan lives in this process only, so the caller is told that in the same sentence as the id.
+    (timer as { unref?: () => void }).unref?.();
+    return result(
+      '? ' +
+        urls.length +
+        ' URL ' +
+        Math.round(delay / 1000) +
+        's dan keyin yuklanadi (id: ' +
+        id +
+        '). Eslatma: reja faqat shu server jarayonida yashaydi — server yopilsa yoki qayta ishga tushsa ' +
+        'bajarilmaydi, holati «kutilmoqda» deb qoladi.',
+    );
   },
 });
