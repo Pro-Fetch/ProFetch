@@ -7,20 +7,89 @@ import type { ToolDefinition } from './types.js';
 
 interface Waiter {
   resolve: (release: () => void) => void;
+  reject?: (error: unknown) => void;
 }
+
+/** How long a single call may wait in a queue for a slot, taken from the environment. */
+function queueLimit(): { maxWaitMs: number; maxQueue: number } {
+  return {
+    maxWaitMs: boundedEnv('PRO_FETCH_MAX_QUEUE_WAIT_MS', 590_000, 0, 86_400_000),
+    maxQueue: boundedEnv('PRO_FETCH_MAX_QUEUE', 512, 1, 1_000_000),
+  };
+}
+
 class Semaphore {
   private active = 0;
   private readonly queue: Waiter[] = [];
-  constructor(private readonly limit: number) {}
-  acquire(): Promise<() => void> {
-    return new Promise((resolve) => {
-      const waiter = { resolve };
+  constructor(
+    private readonly limit: number,
+    private readonly label: string,
+  ) {}
+
+  /**
+   * Take a slot, or give up by `deadline`.
+   *
+   * Without the deadline the semaphore was the one part of a call that had no budget of its own: a call
+   * that queued behind a stuck handler simply waited. `executeTool` does check its deadline *after* it is
+   * handed the permit, and that check is what a red-team pass measured on 2026-11-26 — a call with a
+   * 1000 ms budget answered in ~2382 ms — so the wait was bounded only by the queue draining, not by the
+   * timeout the caller was told about. Under saturation the queue is also unbounded memory.
+   *
+   * A waiter that gives up removes itself, so the permit it was waiting for still goes to somebody else
+   * (`active` was never incremented for it, and the releaser hands permits forward by `shift`).
+   */
+  acquire(deadline = Number.POSITIVE_INFINITY): Promise<() => void> {
+    return new Promise((resolve, reject) => {
       if (this.active < this.limit) {
         this.active++;
         resolve(this.releaser());
-      } else this.queue.push(waiter);
+        return;
+      }
+      if (this.queue.length >= queueLimit().maxQueue) {
+        reject(
+          new ExecutionError(
+            `${this.label} navbati to‘lgan (${this.queue.length} chaqiruv kutmoqda) — qabul qilinmadi.`,
+            'OVERLOADED',
+            true,
+          ),
+        );
+        return;
+      }
+      const waiter: Waiter = { resolve, reject };
+      this.queue.push(waiter);
+      const giveUp = () => {
+        const index = this.queue.indexOf(waiter);
+        if (index >= 0) this.queue.splice(index, 1);
+        waiter.reject?.(
+          new ExecutionError(
+            `${this.label} sloti kutayotib vaqt tugdi (navbatda ${this.queue.length + 1} ta).`,
+            'QUEUE_TIMEOUT',
+            true,
+          ),
+        );
+      };
+      // Two ceilings, whichever comes first: the call's own deadline and the operator's queue-wait cap.
+      // `PRO_FETCH_MAX_QUEUE_WAIT_MS=0` therefore means "no queueing at all", which is a legitimate
+      // deployment choice for a server that would rather refuse than accumulate callers.
+      const ms = Number.isFinite(deadline)
+        ? Math.min(Math.max(0, deadline - Date.now()), queueLimit().maxWaitMs)
+        : queueLimit().maxWaitMs;
+      const timer = setTimeout(giveUp, ms);
+      // An unref'd timer cannot be what keeps the process alive while a queue is stuck, and the whole
+      // point of this change is that a stuck queue must not hold anything open.
+      timer.unref?.();
+      waiter.resolve = (release) => {
+        clearTimeout(timer);
+        resolve(release);
+      };
     });
   }
+
+  /** What is waiting right now — for diagnostics, so a saturated category is visible. */
+  depth(): number {
+    return this.queue.length;
+  }
+
   private releaser(): () => void {
     let released = false;
     return () => {
@@ -44,7 +113,7 @@ export class ExecutionError extends Error {
   }
 }
 
-const globalGate = new Semaphore(boundedEnv('PRO_FETCH_MAX_CONCURRENCY', 64, 1, 4096));
+const globalGate = new Semaphore(boundedEnv('PRO_FETCH_MAX_CONCURRENCY', 64, 1, 4096), 'global');
 const categoryGates = new Map<string, Semaphore>();
 const counters = new Map<
   string,
@@ -64,7 +133,7 @@ const inFlight = new Map<string, number>();
 function gateFor(category: string): Semaphore {
   let gate = categoryGates.get(category);
   if (!gate) {
-    gate = new Semaphore(boundedEnv('PRO_FETCH_MAX_CATEGORY_CONCURRENCY', 16, 1, 2048));
+    gate = new Semaphore(boundedEnv('PRO_FETCH_MAX_CATEGORY_CONCURRENCY', 16, 1, 2048), `kategoriya ${category}`);
     categoryGates.set(category, gate);
   }
   return gate;
@@ -147,10 +216,71 @@ export async function executeTool<T>(
     });
   }
 
-  const categoryRelease = await gateFor(tool.category).acquire();
+  // One path records a call that did not succeed, whether it died waiting for a slot, raced the timer, or
+  // threw inside the handler. Duplicated below the handler for a while, which is how a queue failure
+  // would have reached the caller with no `executionMetadata` and no counter.
+  const refuse: (error: unknown) => never = (error) => {
+    const durationMs = Date.now() - started;
+    const isTimeout = error instanceof ExecutionError && error.code === 'TOOL_TIMEOUT';
+    stats.errors++;
+    if (isTimeout) stats.timeouts++;
+    stats.totalDurationMs += durationMs;
+    stats.maxDurationMs = Math.max(stats.maxDurationMs, durationMs);
+    stats.lastStatus = isTimeout ? 'timeout' : 'error';
+    const code =
+      error instanceof ExecutionError
+        ? error.code
+        : error instanceof Error && 'code' in error
+          ? String((error as Error & { code?: unknown }).code)
+          : 'TOOL_EXECUTION_ERROR';
+    const retryable =
+      error instanceof ExecutionError
+        ? error.retryable
+        : error instanceof Error && 'retryable' in error
+          ? Boolean((error as Error & { retryable?: unknown }).retryable)
+          : false;
+    const metadata: ExecutionMetadata = {
+      requestId,
+      tool: tool.name,
+      category: tool.category,
+      durationMs,
+      status: isTimeout ? 'timeout' : 'error',
+      retryable,
+      errorCode: code,
+    };
+    log(JSON.stringify({ event: 'tool.error', ...metadata }));
+    throw Object.assign(error instanceof Error ? error : new Error(String(error)), { executionMetadata: metadata });
+  };
+
+  let categoryRelease: (() => void) | undefined;
   let globalRelease: (() => void) | undefined;
   try {
-    globalRelease = await globalGate.acquire();
+    // Both waits are paid for out of the call's own budget, which is what makes the deadline mean
+    // something: the timer used to start after the permits arrived, so waiting was free and unbounded.
+    categoryRelease = await gateFor(tool.category).acquire(deadline);
+    globalRelease = await globalGate.acquire(deadline);
+  } catch (error) {
+    // A permit the first gate handed over has to go back even though the second one gave up waiting.
+    categoryRelease?.();
+    globalRelease?.();
+    // The queue said why; this says which call it was and what it was worth, in the same sentence every
+    // other timeout in this file uses, so a caller matching `tugamadi` still matches.
+    //
+    // Always retryable, including for a mutation: the handler was never entered, so there is nothing to
+    // duplicate. That is the distinction the timeout *during* a handler makes, and it is why the two
+    // cannot share one `retryable` expression.
+    if (error instanceof ExecutionError && error.code === 'OVERLOADED') refuse(error);
+    refuse(
+      new ExecutionError(
+        `Tool ${tool.name} ${timeoutMs} ms ichida tugamadi — ${error instanceof Error ? error.message : String(error)}`,
+        'TOOL_TIMEOUT',
+        true,
+      ),
+    );
+  }
+  const categoryPermit = categoryRelease as () => void;
+  const globalPermit = globalRelease as () => void;
+  try {
     inFlight.set(tool.category, (inFlight.get(tool.category) ?? 0) + 1);
     let timer: ReturnType<typeof setTimeout> | undefined;
     let abandonTimer: ReturnType<typeof setTimeout> | undefined;
@@ -163,18 +293,22 @@ export async function executeTool<T>(
       const left = Math.max(0, (inFlight.get(tool.category) ?? 1) - 1);
       if (left === 0) inFlight.delete(tool.category);
       else inFlight.set(tool.category, left);
-      globalRelease?.();
-      categoryRelease();
+      globalPermit();
+      categoryPermit();
     };
 
-    // The budget may already be spent: the call waited for a slot.
+    // The budget may already be spent: the call waited for a slot, and the deadline arrived while the
+    // permit was on its way. Nothing of the caller's ran, so a retry cannot duplicate anything — unlike a
+    // timeout during the handler, where a write may be half-done.
     const remaining = deadline - Date.now();
     if (remaining <= 0) {
       release();
-      throw new ExecutionError(
-        `Tool ${tool.name} ${timeoutMs} ms ichida tugamadi (slot kutishida vaqt tugdi).`,
-        'TOOL_TIMEOUT',
-        !isMutationTool(tool.name),
+      refuse(
+        new ExecutionError(
+          `Tool ${tool.name} ${timeoutMs} ms ichida tugamadi (slot kutishida vaqt tugdi).`,
+          'TOOL_TIMEOUT',
+          true,
+        ),
       );
     }
 
@@ -251,36 +385,7 @@ export async function executeTool<T>(
       log(JSON.stringify({ event: 'tool.complete', ...metadata }));
       return { value, metadata };
     } catch (error) {
-      const durationMs = Date.now() - started;
-      const isTimeout = error instanceof ExecutionError && error.code === 'TOOL_TIMEOUT';
-      stats.errors++;
-      if (isTimeout) stats.timeouts++;
-      stats.totalDurationMs += durationMs;
-      stats.maxDurationMs = Math.max(stats.maxDurationMs, durationMs);
-      stats.lastStatus = isTimeout ? 'timeout' : 'error';
-      const code =
-        error instanceof ExecutionError
-          ? error.code
-          : error instanceof Error && 'code' in error
-            ? String((error as Error & { code?: unknown }).code)
-            : 'TOOL_EXECUTION_ERROR';
-      const retryable =
-        error instanceof ExecutionError
-          ? error.retryable
-          : error instanceof Error && 'retryable' in error
-            ? Boolean((error as Error & { retryable?: unknown }).retryable)
-            : false;
-      const metadata: ExecutionMetadata = {
-        requestId,
-        tool: tool.name,
-        category: tool.category,
-        durationMs,
-        status: isTimeout ? 'timeout' : 'error',
-        retryable,
-        errorCode: code,
-      };
-      log(JSON.stringify({ event: 'tool.error', ...metadata }));
-      throw Object.assign(error instanceof Error ? error : new Error(String(error)), { executionMetadata: metadata });
+      refuse(error);
     } finally {
       if (timer) clearTimeout(timer);
       if (!timedOut) release();
@@ -290,10 +395,14 @@ export async function executeTool<T>(
     // after both gates have been acquired. An assertion thrown before acquisition reaches here.
     throw error;
   }
+  // Unreachable in every path above — each one returns a value or throws through `refuse` — but the
+  // checker does not follow a `never`-typed local, and an implicit `undefined` leaving an execution
+  // path would be a worse bug than an explicit "this line should not run".
+  throw new ExecutionError('executeTool: natijalanmagan ichki yo‘lga tushdi', 'TOOL_EXECUTION_ERROR', false);
 }
 
 export function executionStats(): {
-  totals: { calls: number; success: number; errors: number; timeouts: number; inFlight: number };
+  totals: { calls: number; success: number; errors: number; timeouts: number; inFlight: number; queued: number };
   byTool: Record<
     string,
     {
@@ -308,6 +417,8 @@ export function executionStats(): {
     }
   >;
   inFlightByCategory: Record<string, number>;
+  /** Who is waiting for a slot, by category. A saturation that is not counted is only noticed as a hang. */
+  queueByCategory: Record<string, number>;
 } {
   const values = Array.from(counters.values());
   const totals = values.reduce(
@@ -320,7 +431,11 @@ export function executionStats(): {
     { calls: 0, success: 0, errors: 0, timeouts: 0 },
   );
   return {
-    totals: { ...totals, inFlight: Array.from(inFlight.values()).reduce((a, b) => a + b, 0) },
+    totals: {
+      ...totals,
+      inFlight: Array.from(inFlight.values()).reduce((a, b) => a + b, 0),
+      queued: Array.from(categoryGates.values()).reduce((a, gate) => a + gate.depth(), globalGate.depth()),
+    },
     byTool: Object.fromEntries(
       Array.from(counters, ([name, item]) => [
         name,
@@ -337,5 +452,10 @@ export function executionStats(): {
       ]),
     ),
     inFlightByCategory: Object.fromEntries(inFlight),
+    queueByCategory: Object.fromEntries(
+      Array.from(categoryGates, ([category, gate]): [string, number] => [category, gate.depth()]).filter(
+        ([, depth]) => depth > 0,
+      ),
+    ),
   };
 }
