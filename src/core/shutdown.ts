@@ -31,6 +31,17 @@ export interface ShutdownReport {
   /** Whether the pooled HTTP agents were released. */
   dispatchers: boolean;
   notes: string[];
+  /**
+   * How long each half took, in milliseconds.
+   *
+   * Added because a shutdown that is slow is reported as one number today, and the two halves have
+   * completely different reasons to be slow: the browser half waits on Chromium process teardown (and on
+   * `import('playwright')`, which is not cheap on a cold runner), the dispatcher half waits on the 500 ms
+   * grace plus whatever `agent.close()` refuses to give up. Measured: `closeRuntime` took 8 337 ms and
+   * 14 708 ms on two GitHub runners for the same commit while it measures about 3-4 s here — a difference
+   * that cannot be acted on while it is a single integer.
+   */
+  timings: { browsersMs: number; dispatchersMs: number };
 }
 
 /**
@@ -44,8 +55,14 @@ export interface ShutdownReport {
  * would otherwise keep the loop alive forever.
  */
 export async function closeRuntime(): Promise<ShutdownReport> {
-  const report: ShutdownReport = { browsers: { sessions: 0, pool: 0 }, dispatchers: false, notes: [] };
+  const report: ShutdownReport = {
+    browsers: { sessions: 0, pool: 0 },
+    dispatchers: false,
+    notes: [],
+    timings: { browsersMs: 0, dispatchersMs: 0 },
+  };
 
+  let phase = Date.now();
   try {
     const { closeBrowsers } = await import('./browser-tools.js');
     const closed = await closeBrowsers();
@@ -54,13 +71,16 @@ export async function closeRuntime(): Promise<ShutdownReport> {
     // A browser that will not close is not a reason to abandon the rest of the shutdown.
     report.notes.push('browser jarayonlari to‘liq yopilmadi: ' + reason(error));
   }
+  report.timings.browsersMs = Date.now() - phase;
 
+  phase = Date.now();
   try {
     await closeAllDispatchers();
     report.dispatchers = true;
   } catch (error) {
     report.notes.push('HTTP pool yopilmadi: ' + reason(error));
   }
+  report.timings.dispatchersMs = Date.now() - phase;
 
   return report;
 }

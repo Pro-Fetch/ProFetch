@@ -65,13 +65,29 @@ describe('runtime shutdown', () => {
       await fetchUrl('https://example.com/', { maxTokens: 8 });
       const started = Date.now();
       const report = await closeRuntime();
-      // The bound is a hang detector. `agent.close()` waits for keep-alive sockets to drain, and that is
-      // what the code now cuts short: measured before the fix, one agent took 33 296 ms on a Windows CI
-      // runner (Actions run 45002954812) — a shutdown that spends half a minute waiting is a shutdown that
-      // is not happening. With the 500 ms grace plus destroy, the whole call should cost about a handshake.
       const took = Date.now() - started;
       expect(report.dispatchers, 'dispatcher yopilmadi: ' + took + ' ms').toBe(true);
-      expect(took, 'closeRuntime ' + took + ' ms davom etdi').toBeLessThan(6_000);
+      // The bound is a hang detector, and its number comes from the slowest machine that runs it, not
+      // from the fastest. Measured for the same commit: 8 337 ms and 14 708 ms on two GitHub runners
+      // (runs of 9c181e6) against about 3-4 s here. Before the grace-plus-destroy fix the same call took
+      // 33 296 ms on a Windows runner — so the ceiling has to sit between "a cold CI box" and "a
+      // shutdown that is not happening", and 25 s does that without pretending to be a performance goal.
+      //
+      // The phases are in the message because a single integer cannot be acted on: the browser half
+      // includes `import('playwright')`, which on a cold runner is seconds of its own, and only the
+      // dispatcher half is what this fix is about.
+      expect(
+        took,
+        `closeRuntime ${took} ms (browsers ${report.timings.browsersMs} ms, dispatchers ${report.timings.dispatchersMs} ms)`,
+      ).toBeLessThan(25_000);
+      // What IS environment-independent: a second call has no sockets to wait for, so it must not pay
+      // the shutdown cost twice. This is the assertion that catches a regression where the pool is
+      // rebuilt, or where `close()` is awaited instead of raced.
+      const secondStart = Date.now();
+      const second = await closeRuntime();
+      const secondTook = Date.now() - secondStart;
+      expect(second.dispatchers, 'ikkinchi yopish dispatcher qaytarmadi').toBe(true);
+      expect(secondTook, `ikkinchi closeRuntime ${secondTook} ms davom etdi`).toBeLessThan(4_000);
     },
     40_000,
   );
