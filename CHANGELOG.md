@@ -99,6 +99,31 @@ versiya semver bo'yicha.
   `browser_screenshot`da `max_chars` bo'lishini talab qilardi, bu o'lik xususiyatni qo'rib qo'yish edi
   (screenshot fayl yo'lini qaytaradi; `runBrowserTool`da `max_chars` faqat `extract_after_action`
   branch'ida o'qiladi — `browser-tools.ts:438`).
+- **O'lik xususiyatlar hisoblagichi o'zi adashayotgan edi: 22 → 7 → 0.** `readsProperty()` izsiz
+  qidiradi (`format` so'zini matnning istalgan joyida ko'rsa "o'qilgan" deydi) va har bir tool fayli
+  `../../core/format.js`ni import qiladi, ustiga izohda "`format.md` pass it from tool" deb yozilgan —
+  demak `format` hech qachon qisqartirila olmas edi, handler uni o'qisin yoki o'qimasin. Tekshirildi:
+  `src/tools/extract` va `core/source-from.ts`da `input.format`/`p.format`/`'format'` uchraydi
+  umuman. Endi izohlar (`//`, `/* */`), `import` qatorlari va modul yo'llari chiqarib tashlanib
+  qidiriladi; so'ralgan kalitlar (`string(input, 'format')`) o'rnida qoladi. O'lchangan ta'sir:
+  `npm run audit:schema`da butun registr bo'yicha **53 ta** e'lon yo'qoldi (`format` 25, `owner` 12,
+  `schema` 12, `pages`/`data`/`query`/`results` bittadan) va `with_dead_properties` **0** ga tushdi
+  (avval: hisobot 22, bu o'zgarishdan keyin 7). Har bir o'chirish xavfsizligi alohida tekshirildi:
+  53 tasining birortasida ham aniq o'qish (`input.X`, `p.X`, `'X'`) topilmadi, va to'liq suite
+  (132 fayl / 2114 test) shu sxemalar bilan yashil — ya'ni hech bir chaqiruv endi rad etilmaydi.
+- **`closeRuntime` fazalari bo'yicha o'lchanadigan bo'ldi, chegarasining raqami esa CI'dan olindi.**
+  Birinchi qo'shilgan 6 000 ms chegarasi bu mashinadagi 3-4 s o'lchoviga qarab yozilgandi; bir xil
+  commit CI'da **8 337 ms** va **14 708 ms** oldi (iki xil job) va qizil bo'ldi. Endi hisobot
+  `timings: {browsersMs, dispatchersMs}` qaytaradi — bitta butun son "nima sekin"ni aytmaydi, browser
+  yo'ri `import('playwright')`ni ham o'z ichiga oladi — va chegara o'lchangan holatlar orasiga
+  (sovuq CI qutisi 15 s ↔ tuzatishgacha bo'lgan 33 296 ms) 25 000 ms qo'yildi. Ustiga muhitga bog'liq
+  bo'lmagan bitta da'vo qo'shildi: ikkinchi chaqiruv 4 000 ms'dan tez bo'lishi kerak, chunki unda
+  kutasadigan socket qolmagan — bu `close()` kutilmay, unga muddat qo'yilayotganini ushlab turadi.
+- **Yugurtiruvchi "qaysi fayllar tugamadi"ni ANSI kodlari tufayli yozmas edi.** Birinchi versiya
+  fayl yo'lini chiqishda uchragan-uchramaganiga qaradi — bu ham CI'da 132 nomning o'rniga bo'sh
+  ro'yxat berdi (haloq worker o'lishini yozgan stderr faylni ham tilga olgani uchun), ham teskarisi.
+  Endi ANSI o'chiriladi va faqat fayl natija qatori (`✓ tests/x.test.ts (18 tests)`) sanaladi.
+  Majburiy sinov: bitta fayl bilan ishga tushirilganda "131 fayl hech narsa hisobot qilmadi" + nomlar.
 - **Node 24 aborti: `better-sqlite3` 11.10.0 → 13.2.0.** Drayver 11'da prepared statement chirandiga
   tushganda `RemoveEnvironmentCleanupHook: Assertion (env) != nullptr` bilan jarayon o'lar edi
   (upstream WiseLibs/better-sqlite3#1515). O'lchangan: tirik feed'ni yuklash 6 martadan 6 tasida
