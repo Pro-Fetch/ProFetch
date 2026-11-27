@@ -21,6 +21,9 @@ export default defineTool({
     properties: {
       default_ttl_ms: { type: 'number', description: 'Standart TTL ms' },
       max_entries: { type: 'number', description: 'Max yozuv' },
+      // Entries alone never bounded memory: 5 000 cached pages is 5 000 × however large a page turned
+      // out to be. This is the second number, in characters, and `cache.stats()` reports what is stored.
+      max_chars: { type: 'number', description: 'Xotiradagi jami belgilar limiti' },
     },
     required: [],
   },
@@ -29,6 +32,7 @@ export default defineTool({
     cache.tune({
       defaultTtlMs: p.default_ttl_ms ? Number(p.default_ttl_ms) : undefined,
       maxEntries: p.max_entries ? Number(p.max_entries) : undefined,
+      maxChars: p.max_chars ? Number(p.max_chars) : undefined,
     });
     return result('✅ Cache sozlandi: ' + JSON.stringify(cache.stats()));
   },
