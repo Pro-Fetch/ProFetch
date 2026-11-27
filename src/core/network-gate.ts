@@ -43,7 +43,30 @@ function hostGate(host: string): Semaphore {
   return gate;
 }
 
-/** Applies a process-wide and per-host limit to every network hop, including redirects. */
+/**
+ * Applies a process-wide and per-host limit to every network hop, including redirects.
+ *
+ * ## What the permit actually covers
+ *
+ * The operation resolves when the response **headers** arrive, so the permit is held for DNS, connect,
+ * TLS and the header exchange — and released before the body is read. A caller who then streams a
+ * 400 MB file holds no permit while doing it. A red-team pass named this on 2026-11-26 ("the slot is
+ * released at headers, so the number of streaming bodies is unbounded"), and the finding is correct: this
+ * gate bounds how many requests are *being made*, not how many responses are *being read*.
+ *
+ * It is left that way deliberately, for two reasons. Holding a permit until a body ends requires either
+ * replacing the `Response` object — which loses `url`, `redirected` and `type`, all three of which the
+ * redirect follower reads — or an undici response interceptor on every pooled `Agent`; and a permit that
+ * a slow or hostile caller holds for the length of a download is a queue the caller controls, which is
+ * the difference between a limit and a denial of service. The exposure that matters, bytes per stream, is
+ * bounded per call site instead — `downloadToFile` carries a 512 MB default (`http-client.ts:699`),
+ * `pro_fetch_stream_fetch` passes `maxBytes` (default 2048, `stream_fetch.ts:28`), and no tool hands the
+ * model more than the 30 000 characters `format.ts` allows.
+ *
+ * Stated as a number rather than as a claim: nothing in this file limits how many response bodies may be
+ * open at once, and nothing in this repository has measured what that costs. If it is ever bounded, the
+ * bound belongs here and the measurement belongs with it.
+ */
 export async function withNetworkConcurrency<T>(hostname: string, operation: () => Promise<T>): Promise<T> {
   const host = hostname.toLowerCase();
   const releaseHost = await hostGate(host).acquire();
