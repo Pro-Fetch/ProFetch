@@ -164,14 +164,16 @@ function syncReadmeBadges(reportedFiles, reportedTests) {
  * Which test files the run never reported on, by name.
  *
  * The runner has always compared *counts* — that is what caught "Tests 29 passed (78)" pretending to be
- * a green build. But when CI fails, a count is not actionable: the annotations on the red jobs of
- * 2026-11-27 said "only 1954 of 2066 tests completed" and "only 120 of 126 test files completed", and
- * reading the six names required downloading the log, which needs a token this repository's read-only
- * credential does not grant. So the names come out here instead, and `ci.yml` already turns each
- * failure line into a check annotation that anyone can read.
+ * a green build. But when CI fails, a count is not actionable: the red jobs of 2026-11-27 printed
+ * "only 1954 of 2066 tests completed" and "only 120 of 126 test files completed" and finding out which
+ * six required downloading the log, which needs a token this repository's read-only credential does not
+ * grant. `ci.yml` turns each failure line into a check annotation, and annotations read fine anonymously
+ * — so the names go there.
  *
- * A file counts as reported if its path appears anywhere in the output — vitest prints a line per file
- * whether it passed, failed or was skipped, and the declared-skip protocol prints it too.
+ * A file counts as finished only when vitest printed its per-file result line (`✓ tests/x.test.ts (18
+ * tests)`) or a failure block that names it with a test count. The first version of this matched the
+ * path anywhere in the output, which counted a crashed worker's stderr mentioning the file as if it had
+ * reported — and on CI that produced no names at all, exactly the thing it was written to produce.
  */
 function missingTestFiles(output) {
   const onDisk = [];
@@ -183,8 +185,17 @@ function missingTestFiles(output) {
     }
   };
   walk('tests');
-  const seen = new Set([...output.matchAll(/tests[\\/][^\s'"()]*\.test\.ts/g)].map((m) => m[0].replace(/\\/g, '/')));
-  return onDisk.filter((file) => !seen.has(file));
+  // ANSI first: vitest writes `✓\x1b[39m\x1b[33m tests/x.test.ts\x1b[39m (18 tests)`, and the escape
+  // sequences sit exactly where the pattern needs a space. Without this the answer was "every file is
+  // missing" — measured on the first CI run that carried this code.
+  const finished = new Set();
+  for (const line of output.replace(/\u001b\[[0-9;]*m/g, '').split('\n')) {
+    const matched =
+      /^\s*[^\s]\s*(tests[/\\][^\s]+\.test\.ts)\b/.exec(line) ??
+      /\b(tests[/\\][^\s:]+\.test\.ts)\s+\(\d+ tests\)/.exec(line);
+    if (matched) finished.add(matched[1].replace(/\\/g, '/'));
+  }
+  return onDisk.filter((file) => !finished.has(file));
 }
 
 for (let attempt = 1; attempt <= MAX_ATTEMPTS; attempt++) {
