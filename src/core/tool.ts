@@ -1,7 +1,7 @@
 import type { ToolDefinition, ToolResult } from './types.js';
 import { log } from './log.js';
 import { executeTool } from './execution-engine.js';
-import { deriveAnnotations } from './tool-classification.js';
+import { deriveAnnotations, humanTitle } from './tool-classification.js';
 import { withCurrentTool } from './tool-context.js';
 
 const NAME_RE = /^[a-zA-Z0-9_-]{1,64}$/; // MCP spec limiti: 64 belgi
@@ -1052,7 +1052,11 @@ export function defineTool(def: ToolDefinition): ToolDefinition {
     throw new Error('Takroriy tool: ' + def.name);
   }
   applyCategorySchema(def);
-  if (!def.annotations) def.annotations = deriveAnnotations(def.name, def.category);
+  if (!def.annotations) def.annotations = deriveAnnotations(def.name, def.category, def.description);
+  // A tool that wrote its own hints still has to be nameable: `annotations.title` is what a client shows
+  // a person, and until now no tool in this registry had one — the derived path used the machine name, so
+  // a directory listed `pro_fetch_css_select`. Measured: 0 of 771 titles were human-readable.
+  else if (!def.annotations.title) def.annotations.title = humanTitle(def.description, def.name);
   if (!def.outputSchema)
     def.outputSchema = {
       type: 'object',

@@ -111,8 +111,10 @@ describe('tool classification: annotations and the read-only gate cannot drift',
 
   it('derives annotations from both the name and the category', () => {
     // `archive` reaches an external service, so it is open-world even though the write is local.
-    expect(deriveAnnotations('pro_fetch_cache_put', 'archive')).toEqual({
-      title: 'pro_fetch_cache_put',
+    // The display title comes from the description now (it used to be the machine name, which is what a
+    // client would have shown a person), so the description is part of this input.
+    expect(deriveAnnotations('pro_fetch_cache_put', 'archive', 'Stores a document in the local archive')).toEqual({
+      title: 'Stores a document in the local archive',
       readOnlyHint: false,
       destructiveHint: true,
       idempotentHint: false,

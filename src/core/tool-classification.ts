@@ -191,10 +191,40 @@ export function isRemoteCategory(category: string): boolean {
   return REMOTE_CATEGORIES.has(category);
 }
 
+/**
+ * A human-readable title, taken from the description the tool already carries.
+ *
+ * MCP puts the display name in `annotations.title`, and clients that show a tool list use it instead of
+ * the machine name. Measured before this existed: 0 of 771 tools offered anything a person would read —
+ * the derived annotations used the tool's own `name`, so a directory showed `pro_fetch_css_select`.
+ *
+ * The title is cut from the first clause of the description (splitting on sentence punctuation and commas,
+ * deliberately not on dashes, because "Converts XML — from a URL — into JSON" is one thought), capped at
+ * 60 characters on a word boundary, and capitalised. Nothing is invented here: a title that repeats the
+ * description is redundant, and one the description does not say would be a claim nobody wrote.
+ */
+export function humanTitle(description: string | undefined, name: string): string {
+  const clauses = String(description ?? '')
+    .split(/[.,;:!?]/)
+    .map((clause) => clause.replace(/\s+/g, ' ').trim())
+    .filter((clause) => clause.length >= 4);
+  // A leading identifier is not a title. Four MAX storage tools begin with `google_drive: List Drive
+  // files`, so the first clause alone would have displayed "Google_drive" — the underscore-free clause is
+  // the human part of that sentence. When every clause carries an underscore (a description naming
+  // `GITHUB_TOKEN`), the first one is still the best available title, so it is kept rather than dropped.
+  const clause = clauses.find((entry) => !entry.includes('_')) ?? clauses[0] ?? '';
+  const fallback = name.replace(/^pro_/, '').replace(/_/g, ' ');
+  const base = (clause || fallback || name).slice(0, 60);
+  const cut = base.length >= 60 ? base.slice(0, 60).replace(/\s\S*$/, '') || base.slice(0, 59) : base;
+  const title = (cut || fallback || name).trim();
+  return title.charAt(0).toUpperCase() + title.slice(1);
+}
+
 /** MCP tool annotations, derived from the same rules that `assertToolAllowed` enforces. */
 export function deriveAnnotations(
   name: string,
   category: string,
+  description?: string,
 ): {
   title: string;
   readOnlyHint: boolean;
@@ -204,7 +234,7 @@ export function deriveAnnotations(
 } {
   const destructive = WRITE_CAPABLE_CATEGORIES.has(category) || isMutationTool(name);
   return {
-    title: name,
+    title: humanTitle(description, name),
     readOnlyHint: !destructive,
     destructiveHint: destructive,
     idempotentHint: !destructive,
