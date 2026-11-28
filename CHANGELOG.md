@@ -111,14 +111,20 @@ versiya semver bo'yicha.
   (avval: hisobot 22, bu o'zgarishdan keyin 7). Har bir o'chirish xavfsizligi alohida tekshirildi:
   53 tasining birortasida ham aniq o'qish (`input.X`, `p.X`, `'X'`) topilmadi, va to'liq suite
   (132 fayl / 2114 test) shu sxemalar bilan yashil — ya'ni hech bir chaqiruv endi rad etilmaydi.
-- **`closeRuntime` fazalari bo'yicha o'lchanadigan bo'ldi, chegarasining raqami esa CI'dan olindi.**
-  Birinchi qo'shilgan 6 000 ms chegarasi bu mashinadagi 3-4 s o'lchoviga qarab yozilgandi; bir xil
-  commit CI'da **8 337 ms** va **14 708 ms** oldi (iki xil job) va qizil bo'ldi. Endi hisobot
-  `timings: {browsersMs, dispatchersMs}` qaytaradi — bitta butun son "nima sekin"ni aytmaydi, browser
-  yo'ri `import('playwright')`ni ham o'z ichiga oladi — va chegara o'lchangan holatlar orasiga
-  (sovuq CI qutisi 15 s ↔ tuzatishgacha bo'lgan 33 296 ms) 25 000 ms qo'yildi. Ustiga muhitga bog'liq
-  bo'lmagan bitta da'vo qo'shildi: ikkinchi chaqiruv 4 000 ms'dan tez bo'lishi kerak, chunki unda
-  kutasadigan socket qolmagan — bu `close()` kutilmay, unga muddat qo'yilayotganini ushlab turadi.
+- **`closeRuntime` sekinligi: socketlarda emas, brauzer yopilishida ekan.** Ketma-ket uch xato bitta
+  o'lchov bilan tuzatildi. (1) Chegara avval 6 000 ms edi — bu mashinadagi 3-4 sga qarab yozilgan, CI'da
+  esa bir xil commit **8 337 ms** va **14 708 ms** oldi. (2) Hisobot fazalarga bo'lindi
+  (`timings.browsersMs` / `dispatchersMs`) va keyingi CI yugurishi javobni berdi: **25 390 ms —
+  brauzer yo'ri 25 389 ms, HTTP pool 1 ms**. Ya'ni socket qismi allaqachon tuzatilgan, sekinlik
+  `browser.close()` Playwrightning 30 soniyalik standart kutishida o'tirganidan. (3) Playwright API'sida
+  `close({ timeout })` yo'q (`{ reason }` qabul qiladi) — shuning uchun muddat so'ralmay, **poyga**
+  qilinadi: `closeBrowserWithin()` 5 000 ms (`PRO_FETCH_BROWSER_CLOSE_MS`) beradi, javob bermasa
+  `stuck` deb sanaladi, `closeRuntime` hisobotiga yoziladi va note qo'shiladi; yutilgan `close()`
+  keyinroq chetdan yiqilmasligi uchun uning rad etilishi ham yutiladi. Shundan keyin chegara 10 000 ms'ga
+  tushirildi — u ham asl 33 296 ms'ni, ham 25 389 ms'ni ushlaydi (kengaytirib bo'lmaydigan chegara
+  chegar emas). Muhitga bog'liq bo'lmagan ikkita da'vo qo'shildi: `dispatchersMs < 2 000` va ikkinchi
+  chaqiruv < 4 000 ms; `closeBrowserWithin`ning o'zi esa javob bermaydigan soxta brauzer bilan sinovdan
+  o'tkazildi (308 msda `false`, javob berganda `true`).
 - **Yugurtiruvchi "qaysi fayllar tugamadi"ni ANSI kodlari tufayli yozmas edi.** Birinchi versiya
   fayl yo'lini chiqishda uchragan-uchramaganiga qaradi — bu ham CI'da 132 nomning o'rniga bo'sh
   ro'yxat berdi (haloq worker o'lishini yozgan stderr faylni ham tilga olgani uchun), ham teskarisi.
