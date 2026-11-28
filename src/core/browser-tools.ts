@@ -11,7 +11,7 @@ import { assertReadablePath, assertWritablePath } from './path-containment.js';
 import { outputFileName } from './output-dir.js';
 import { createProxyRouteHandler } from './pinned-proxy.js';
 import { parseBlockKinds, readerBlockSetting, shouldBlock } from './resource-policy.js';
-import { browserPool, browserPoolStats, closeBrowserPool } from './browser-pool.js';
+import { browserPool, browserPoolStats, closeBrowserPool, closeBrowserWithin } from './browser-pool.js';
 import { result } from './format.js';
 import type { ToolResult } from './types.js';
 
@@ -263,20 +263,27 @@ export async function withGuardedPage<T>(url: string, input: Input, fn: (page: P
  * A stdio server is normally killed rather than stopped politely, and Chromium does not go when its parent
  * does: an orphaned `chrome.exe` keeps the profile directory locked and a few hundred megabytes. The counts
  * come back because a shutdown that reports nothing cannot be told apart from one that did nothing.
+ *
+ * Each close is given `BROWSER_CLOSE_MS`, not Playwright's 30 s default, and the number that refused is
+ * reported rather than swallowed: `closeRuntime` runs on a signal handler, and a handler that spends half
+ * a minute waiting for a process that is already unreachable is a handler that does not run.
  */
-export async function closeBrowsers(): Promise<{ sessions: number; pool: number }> {
+export async function closeBrowsers(): Promise<{ sessions: number; pool: number; stuck: number }> {
   const ids = Array.from(sessions.keys());
   const closed = await Promise.allSettled(
     ids.map(async (id) => {
       const session = sessions.get(id);
       sessions.delete(id);
-      if (session) await session.browser.close();
+      return session ? await closeBrowserWithin(session.browser) : true;
     }),
   );
   const before = browserPoolStats().size;
   await closeBrowserPool();
   return {
-    sessions: closed.filter((outcome) => outcome.status === 'fulfilled').length,
+    sessions: closed.filter((outcome) => outcome.status === 'fulfilled' && outcome.value === true).length,
+    // `false` is a close that ran out of its grace, not one that failed: the process may still be alive,
+    // and saying so is the difference between a shutdown that finished and one that gave up.
+    stuck: closed.filter((outcome) => outcome.status === 'rejected' || outcome.value === false).length,
     pool: before,
   };
 }

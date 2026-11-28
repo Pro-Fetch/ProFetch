@@ -26,20 +26,23 @@
 import { closeAllDispatchers } from './http-client.js';
 
 export interface ShutdownReport {
-  /** Browser sessions and pool entries that were closed. Zero when Playwright is not installed. */
-  browsers: { sessions: number; pool: number };
+  /**
+   * Browser sessions and pool entries that were closed. Zero when Playwright is not installed.
+   * `stuck` counts the processes that did not answer `close()` within `BROWSER_CLOSE_MS` — they are
+   * left to the operating system, and a shutdown that hid that number would be reporting peace.
+   */
+  browsers: { sessions: number; pool: number; stuck: number };
   /** Whether the pooled HTTP agents were released. */
   dispatchers: boolean;
   notes: string[];
   /**
    * How long each half took, in milliseconds.
    *
-   * Added because a shutdown that is slow is reported as one number today, and the two halves have
-   * completely different reasons to be slow: the browser half waits on Chromium process teardown (and on
-   * `import('playwright')`, which is not cheap on a cold runner), the dispatcher half waits on the 500 ms
-   * grace plus whatever `agent.close()` refuses to give up. Measured: `closeRuntime` took 8 337 ms and
-   * 14 708 ms on two GitHub runners for the same commit while it measures about 3-4 s here — a difference
-   * that cannot be acted on while it is a single integer.
+   * Added because one total cannot be acted on. Measured on a Windows CI runner (run of 5eca0ce): the
+   * whole call took 25 390 ms, of which **25 389 ms was the browser half and 1 ms the HTTP pool** — a
+   * `browser.close()` sitting in Playwright's 30 s default for a process that was not answering. Without
+   * the split the obvious (and wrong) conclusion was that releasing sockets was still slow, when the
+   * socket fix had already worked.
    */
   timings: { browsersMs: number; dispatchersMs: number };
 }
@@ -56,7 +59,7 @@ export interface ShutdownReport {
  */
 export async function closeRuntime(): Promise<ShutdownReport> {
   const report: ShutdownReport = {
-    browsers: { sessions: 0, pool: 0 },
+    browsers: { sessions: 0, pool: 0, stuck: 0 },
     dispatchers: false,
     notes: [],
     timings: { browsersMs: 0, dispatchersMs: 0 },
@@ -66,7 +69,13 @@ export async function closeRuntime(): Promise<ShutdownReport> {
   try {
     const { closeBrowsers } = await import('./browser-tools.js');
     const closed = await closeBrowsers();
-    report.browsers = { sessions: closed.sessions, pool: closed.pool };
+    report.browsers = { sessions: closed.sessions, pool: closed.pool, stuck: closed.stuck };
+    if (closed.stuck > 0) {
+      report.notes.push(
+        closed.stuck +
+          ' ta brauzer sessiyasi yopilishni kutish muddati ichida javob bermadi — jarayon uning ustida qoladi',
+      );
+    }
   } catch (error) {
     // A browser that will not close is not a reason to abandon the rest of the shutdown.
     report.notes.push('browser jarayonlari to‘liq yopilmadi: ' + reason(error));

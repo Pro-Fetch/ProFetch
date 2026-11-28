@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 
 import { fetchUrl } from '../src/core/fetcher.js';
+import { closeBrowserWithin } from '../src/core/browser-pool.js';
 import { closeRuntime } from '../src/core/shutdown.js';
 import { hostReachable } from './helpers/liveGate.js';
 import { skipBlockWithout } from './helpers/env-guard.js';
@@ -41,11 +42,27 @@ const ONLINE = await hostReachable('https://example.com');
 if (!ONLINE) skipBlockWithout('tests/runtime-shutdown.test.ts', 'network', 'example.com javob bermadi', false);
 
 describe('runtime shutdown', () => {
+  it('gives up on a browser that never answers, and says so', async () => {
+    // Playwright's `browser.close()` takes `{ reason }` and no timeout, so the ceiling has to be raced
+    // rather than asked for. A fake is the honest subject: the question is what this process does when
+    // the far end stops replying, which is exactly what a hung Chromium is.
+    const stuck = { close: () => new Promise(() => {}) } as never;
+    const answered = { close: async () => undefined } as never;
+
+    const started = Date.now();
+    expect(await closeBrowserWithin(stuck, 300)).toBe(false);
+    const took = Date.now() - started;
+    expect(took).toBeGreaterThanOrEqual(280);
+    expect(took).toBeLessThan(3_000);
+    expect(await closeBrowserWithin(answered, 300)).toBe(true);
+  });
+
   it('reports what it released and never throws', async () => {
     const first = await closeRuntime();
     expect(first.dispatchers).toBe(true);
     expect(typeof first.browsers.sessions).toBe('number');
     expect(typeof first.browsers.pool).toBe('number');
+    expect(typeof first.browsers.stuck).toBe('number');
     expect(Array.isArray(first.notes)).toBe(true);
   });
 
@@ -69,17 +86,18 @@ describe('runtime shutdown', () => {
       expect(report.dispatchers, 'dispatcher yopilmadi: ' + took + ' ms').toBe(true);
       // The bound is a hang detector, and its number comes from the slowest machine that runs it, not
       // from the fastest. Measured for the same commit: 8 337 ms and 14 708 ms on two GitHub runners
-      // (runs of 9c181e6) against about 3-4 s here. Before the grace-plus-destroy fix the same call took
-      // 33 296 ms on a Windows runner — so the ceiling has to sit between "a cold CI box" and "a
-      // shutdown that is not happening", and 25 s does that without pretending to be a performance goal.
+      // against about 3-4 s here — and splitting the phases is what found the reason: **25 389 ms in the
+      // browser half, 1 ms releasing the HTTP pool**. That is `browser.close()` sitting in Playwright's
+      // 30 s default for a Chromium that is not answering; the sockets were never the problem.
       //
-      // The phases are in the message because a single integer cannot be acted on: the browser half
-      // includes `import('playwright')`, which on a cold runner is seconds of its own, and only the
-      // dispatcher half is what this fix is about.
+      // With the close given 5 000 ms of its own (`PRO_FETCH_BROWSER_CLOSE_MS`), the call cannot exceed
+      // roughly that plus a handshake, so 10 000 ms still catches both the original 33 296 ms and the
+      // 25 389 ms — a ceiling that could be widened until it measures nothing is not a ceiling.
+      expect(report.timings.dispatchersMs, 'dispatchers ' + report.timings.dispatchersMs + ' ms').toBeLessThan(2_000);
       expect(
         took,
         `closeRuntime ${took} ms (browsers ${report.timings.browsersMs} ms, dispatchers ${report.timings.dispatchersMs} ms)`,
-      ).toBeLessThan(25_000);
+      ).toBeLessThan(10_000);
       // What IS environment-independent: a second call has no sockets to wait for, so it must not pay
       // the shutdown cost twice. This is the assertion that catches a regression where the pool is
       // rebuilt, or where `close()` is awaited instead of raced.

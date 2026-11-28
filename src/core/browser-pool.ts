@@ -37,6 +37,42 @@
 import type { Browser, Page } from 'playwright';
 import { boundedEnv } from './bounded-env.js';
 
+/**
+ * How long a Chromium gets to answer `close()` before the server stops waiting.
+ *
+ * Playwright's default is 30 000 ms. That is invisible until a process is stuck, and then it is the
+ * whole shutdown: measured on a Windows CI runner, `closeRuntime` spent **25 389 ms in the browser half
+ * and 1 ms releasing the HTTP pool** (run of 5eca0ce), because one `browser.close()` was sitting in that
+ * default wait. A stdio server is killed rather than asked politely, and a Chromium that will not answer
+ * is the operating system's problem on process exit — not a reason for the caller to keep waiting.
+ */
+export const BROWSER_CLOSE_MS = boundedEnv('PRO_FETCH_BROWSER_CLOSE_MS', 5_000, 100, 60_000);
+
+/**
+ * Close a browser, but only for as long as `BROWSER_CLOSE_MS`.
+ *
+ * `browser.close()` takes `{ reason }` and no timeout, so the ceiling cannot be asked for — it has to be
+ * raced. Whoever loses the race still has its rejection swallowed, because an abandoned `close()` that
+ * fails a second later would otherwise arrive as an unhandled rejection and end the process the shutdown
+ * was trying to leave cleanly.
+ */
+export async function closeBrowserWithin(browser: Browser, ms = BROWSER_CLOSE_MS): Promise<boolean> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const grace = new Promise<'timedOut'>((resolve) => {
+    timer = setTimeout(() => resolve('timedOut'), ms);
+    timer.unref?.();
+  });
+  const closing = Promise.resolve()
+    .then(() => browser.close())
+    .then(
+      () => 'closed' as const,
+      () => 'failed' as const,
+    );
+  const outcome = await Promise.race([closing, grace]);
+  if (timer) clearTimeout(timer);
+  return outcome === 'closed';
+}
+
 /** One reusable process plus the bookkeeping that decides when it is thrown away. */
 interface Slot {
   browser: Browser;
@@ -176,10 +212,12 @@ export class BrowserPool {
 
   private async closeSlot(slot: Slot): Promise<void> {
     try {
-      await slot.browser.close();
+      await closeBrowserWithin(slot.browser);
     } catch {
       // A browser that will not close is not a reason to fail the read that already finished. The slot has
       // already left the pool, so nothing can inherit it; the operating system gets the process on exit.
+      // `closeBrowserWithin` is what makes that sentence true: Playwright's own default is 30 s for a
+      // process that may never answer, and a shutdown built on that wait is not a shutdown.
     }
   }
 
