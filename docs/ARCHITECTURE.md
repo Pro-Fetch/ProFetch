@@ -63,13 +63,15 @@ Har bir chaqiruv — alohida tool bo'ladimi yoki meta-executor ichidanmi — **b
 
 Native bog'liqliklar (`sharp`, `@napi-rs/canvas`, `tesseract.js`, Playwright, git/docker/kubectl/psql) lazy yuklanadi; yo'qligida aniq `COMMAND_NOT_FOUND` / `SQLITE_UNAVAILABLE`. Hech biri bo'lmagan host'da ham server 500+ tool bilan turadi. `import().then()` zanjirlari `.catch()` bilan; `uncaughtException`/`unhandledRejection` handlerlari serverni o'ldirmaydi.
 
+**Native addon sinovi — bola jarayonda.** `better-sqlite3` ba'zi Node versiyalarida `require` bilan emas, **birinchi so'rovda** segfault qiladi: o'lchangan 2026-11-28, Node v22.13.1 (repo `engines`da va'da qilgan quyi chegara) — `require('better-sqlite3')` → OK, `new D(':memory:').prepare('select 1').get()` → exit 139. Bunday yiqilishni `try/catch` ushlamaydi, jarayonni olib ketadi. Shuning uchun `src/core/sqlite-driver.ts` drayverni avval bola jarayoda sinaydi (jadval yaratish + yozish + o'qish), yutilsa `node:sqlite` ustida bir xil konstruktor shaklini beradi (`NodeSqliteCompat`), va imkoniyatni alohida aytadi: Node 22.13.1'ning `node:sqlite`'i FTS5'siz (3.47.2), shu sababli `openIndex()` FTS5 yo'qda vositani ochiq aytadi, test bloki `ENV_SKIP` e'lon qiladi. Bu tanlov CI'da 9-noyabrdan beri 6 ta faylni yo'qotib kelayotgan xatolikni tugatdi.
+
 ## 9. Kategoriya tuzilishi
 
 `src/tools/<category>/` — yupqa `defineTool` wrapperlari; og'ir/logikani `src/core/*.ts` yoki `src/tools/max-platform-tools.ts` (MARKA: 8 MAX-pack) ko'taradi. Umumiy qoida: wrapper → dispatch → shared handler.
 
 ## 10. Test va tekshiruv (`npm run check`)
 
-`verify:static` (struktur invariantlar) · `verify:registry` (771/47, profil sonlari, duplicate/short-description/schema) · `build` · `test` (2115) · `audit:schema` (e'lon qilingan, lekin kodda o'qilmaydigan xususiyat = qizil; `applyCategorySchema` qayta yozadigan kategoriyalar o'lchanadi, lekin darvozaga kirmaydi) · `lint:types` (tests+scripts ham typecheck qilinadi; `scripts/type-debt.json`da yozilgan son o'lchangan songa teng bo'lishi shart — yangi xato ham, sonni tushirib yozuvni yangilamaslik ham qizil. Nol deb da'vo qilmaydi) · `verify:package` (shebang, `files`, 0 secret) · `format:check`. Qo'shimcha: `npm run dump:catalog` → `docs/TOOL_CATALOG.md`, `npm run measure:coverage`.
+`verify:static` (struktur invariantlar) · `verify:registry` (771/47, profil sonlari, duplicate/short-description/schema) · `build` · `test` (2130) · `audit:schema` (e'lon qilingan, lekin kodda o'qilmaydigan xususiyat = qizil; `applyCategorySchema` qayta yozadigan kategoriyalar o'lchanadi, lekin darvozaga kirmaydi) · `lint:types` (tests+scripts ham typecheck qilinadi; `scripts/type-debt.json`da yozilgan son o'lchangan songa teng bo'lishi shart — yangi xato ham, sonni tushirib yozuvni yangilamaslik ham qizil. Nol deb da'vo qilmaydi) · `verify:package` (shebang, `files`, 0 secret) · `format:check`. Qo'shimcha: `npm run dump:catalog` → `docs/TOOL_CATALOG.md`, `npm run measure:coverage`.
 
 ## 11. Ish-oqimi yadrosi: Bigfoot (`src/core/workflow/`, `src/tools/workflow/`)
 

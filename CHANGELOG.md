@@ -28,6 +28,37 @@ versiya semver bo'yicha.
 
 ### Fixed
 
+- **CI qizilligining haqiqiy sababi topildi: Node 22.13.1'da `better-sqlite3` birinchi SO'ROVDA
+  segfault qiladi.** 9-noyabrdan beri har yugurishda 6 ta test fayli yo'qolardi (`126 of 132`,
+  `2003 of 2115`) — Linux, Windows va macOS'da bir xil sonlar, Node 24 joblari esa yashil. Lokalda
+  Node **v22.13.1** olib kelib tekshirildi: `require('better-sqlite3')` → "REQUIRE OK", lekin
+  `new D(':memory:').prepare('select 1').get()` → **exit 139 (SIGSEGV)**. `try/catch` buni ushlay
+  olmaydi, shuning uchun endi drayver **bola jarayonda sinovdan o'tkaziladi** (jadval ochish + qator
+  o'qish + yozish), sinov yutilsa `node:sqlite` bir xil konstruktor shakli bilan ishlatiladi
+  (`NodeSqliteCompat`): `readonly → readOnly`, `fileMustExist` JS'da tekshiriladi, tashqi kalitlar
+  better-sqlite3'dagidek `pragma foreign_keys = ON` gacha yopiq, booleanlar 1/0, `undefined` → null,
+  `@named` parametrlar oddiy obyekt bilan. Lokal natija: Node 22.13.1'da fayllar yo'qolmaydi (avval
+  6 tasi butunlay yo'q edi).
+  - Bitta cheklov halol yozildi: Node 22.13.1'ning `node:sqlite`'i SQLite 3.47.2 **FTS5'siz**
+    (`no such module: fts5`). Shuning uchun `sqliteFts5Support()` qo'shildi, `openIndex()` bu
+    imkoniyat yo'qda vositani aytdi, test bloki esa `ENV_SKIP` bilan e'lon qildi — xato emas, lekin
+    jim ham emas. Node 24/better-sqlite3'da FTS5 bor (tekshirildi), normal holatda skip bo'lmaydi.
+  - Sinovda yana bir o'lchangan tuzatish: `create virtual table t(a) using fts5(a)` SQLite'da ham
+    sintaksis xatosi — to'g'ri shakl `create virtual table t using fts5(a)`. Birinchi versiya
+    imkoniyatni hamma joyda "yo'q" deb ko'rsatar edi.
+  - Qolgan bitta fayl ham shu xatodan edi: `smart-system-quality.test.ts` own `beforeAll`'ida
+    `await import('better-sqlite3')` qilar edi — ya'ni testning o'zi segfault qilib, 49 testning
+    hammasi bilan yo'qolardi (Node 22.13.1'da 2/2 urinishda tasdiqlandi). Endi u ham drayver
+    qatlamidan o'tadi va gate ham shu qatlam so'roviga qarab skip e'lon qiladi. Natija:
+    Node 22.13.1'da fayl 49/49 o'tdi.
+- **Tool'larning ko'rsatiladigan ismi yo'q edi: 0/771 → 771/771.** MCP `annotations.title`ni mijoz
+  odamga ko'rsatadi; bu registrdagi barcha tool machine nomini (`pro_fetch_css_select`) olar edi.
+  Endi title mavjud tavsifning birinchi bandidan kesiladi (hech narsa ixtiro qilinmaydi — tavsifni
+  kimdir ko'rib chiqqan bo'lsa, title ham shu dalilga suyansadi). Ikki jihat o'lchov bilan tuzatildi:
+  to'rtta storage tooli `google_drive: List Drive files` bilan boshlangani uchun birinchi band
+  `Google_drive` berardi — endi underscore'siz band tanlanadi; va provesi `fileURLToPath` o'rniga
+  `URL.pathname` ishlatgani uchun (repoda allaqachon hujjatlashtirilgan ASCII bo'lmagan yo'l xatosi)
+  Node 24'da ham drayverni "buzilgan" deb e'lon qilardi.
 - **Red-team hisoboti (2026-11-26, `arena/9cc02642-profetch`) bo'yicha to'qqiz tuzatish.** Har biri
   reproduksiya bilan tekshirildi; hisobotda "tasdiqlanmagan" deyilgan joylar shunday yozildi.
   - **D-1/D-2 — WebSocket.** `websocket_listen` guardga `URL.host`dan yig'ilgan manzilni berardi,
