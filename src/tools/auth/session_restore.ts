@@ -8,7 +8,8 @@ import { fail, result } from '../../core/format.js';
  */
 export default defineTool({
   name: 'pro_fetch_session_restore',
-  description: 'Restore a saved session',
+  description:
+    'Restores a previously saved auth session by id from this server’s cache, and says when it is gone or expired.',
   category: 'auth',
   inputSchema: {
     type: 'object',

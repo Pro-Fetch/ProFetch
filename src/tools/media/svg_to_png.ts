@@ -7,7 +7,8 @@ import { runMediaTool } from '../../core/media-tools.js';
  */
 export default defineTool({
   name: 'pro_fetch_svg_to_png',
-  description: 'Render an SVG to PNG',
+  description:
+    'Renders an SVG to PNG with sharp, and refuses input that is not actually SVG — an XML file has no magic bytes to check.',
   category: 'media',
   inputSchema: {
     type: 'object',

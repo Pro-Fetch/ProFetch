@@ -72,7 +72,7 @@ _GitHub API: repos, code, issues, PRs, releases, actions, advisories_
 - `pro_gh_code_search` `  ▸` — Search code across GitHub repositories
 - `pro_gh_commit_read` `  ▸` — Read one commit with its full diff
 - `pro_gh_commits_list` `  ▸` — List commits with author and message filters
-- `pro_gh_gist_read` `  ▸` — Read a Gist by ID
+- `pro_gh_gist_read` `  ▸` — Reads one Gist by id and returns its files; an empty id is refused rather than calling /gists/undefined and reporting a 404.
 - `pro_gh_issue_comments` `  ▸` — Read the comments of an issue
 - `pro_gh_issue_read` `  ▸` — Read a single issue with body and labels
 - `pro_gh_issue_timeline` `  ▸` — Get the full event timeline of an issue
@@ -88,7 +88,7 @@ _GitHub API: repos, code, issues, PRs, releases, actions, advisories_
 - `pro_gh_prs_list` `  ▸` — List pull requests with open closed or merged filters
 - `pro_gh_release_diff` `  ▸` — Get the diff between two releases
 - `pro_gh_release_read` `  ▸` — Read one release (by tag, or the latest) with notes and assets
-- `pro_gh_releases_list` `  ▸` — List releases with notes
+- `pro_gh_releases_list` `  ▸` — Lists a repository’s releases with their notes, walking the paginated API up to the requested limit.
 - `pro_gh_repo_commit_activity` `  ▸` — Get weekly commit activity for the last year
 - `pro_gh_repo_compare` `  ▸` — Compare two branches or commits
 - `pro_gh_repo_contributors` `  ▸` — List repository contributors ranked by commit count
@@ -177,7 +177,7 @@ _Playwright automation: navigate, click, fill, extract, tabs, cookies_
 - `pro_browser_browser_close` `  ·` — Close the browser session
 - `pro_browser_browser_close_all` `  ·` — Close all browser sessions
 - `pro_browser_browser_close_session` `  ·` — Close a specific browser session and persist its state
-- `pro_browser_browser_close_tab` `  ·` — Close a tab by index
+- `pro_browser_browser_close_tab` `  ·` — Closes one browser tab by index (the last one when no index is given) and moves the session to a surviving tab.
 - `pro_browser_browser_console_log` `  ·` — Read the browser console logs
 - `pro_browser_browser_cookies` `  ·` — Get or set browser cookies for the session
 - `pro_browser_browser_device_emulate` `  ·` — Emulate a device such as mobile tablet or desktop
@@ -227,7 +227,7 @@ _Format conversion: HTML/MD, CSV/JSON, image, units, encodings, etc._
 - `pro_fetch_ipynb_to_markdown` `  ▸` — Convert a Jupyter notebook to Markdown with code and outputs
 - `pro_fetch_json_minify` `  ▸` — Minify JSON by removing whitespace
 - `pro_fetch_json_to_csv` `  ▸` — Convert a JSON array to CSV
-- `pro_fetch_json_to_yaml` `  ▸` — Convert JSON to YAML
+- `pro_fetch_json_to_yaml` `  ▸` — Converts JSON to YAML from a URL or already-loaded text; input that is not JSON is reported, not echoed back as a success.
 - `pro_fetch_markdown_to_html` `  ▸` — Convert simple Markdown to HTML
 - `pro_fetch_mbox_to_text` `  ▸` — Parse an mbox email archive into text entries
 - `pro_fetch_ocr_image` `  ▸` — Run OCR on an image and return detected text
@@ -244,8 +244,8 @@ _Format conversion: HTML/MD, CSV/JSON, image, units, encodings, etc._
 - `pro_fetch_vcard_to_json` `  ▸` — Parse vCard contacts into JSON
 - `pro_fetch_xlsx_to_csv` `  ▸` — Convert an Excel sheet to CSV
 - `pro_fetch_xlsx_to_json` `  ▸` — Convert an Excel sheet to JSON rows
-- `pro_fetch_xml_to_json` `  ▸` — Convert XML to JSON
-- `pro_fetch_yaml_to_json` `  ▸` — Convert YAML to JSON
+- `pro_fetch_xml_to_json` `  ▸` — Converts XML — from a URL or already-loaded text — into JSON, and returns the parser errors it met instead of guessing a shape.
+- `pro_fetch_yaml_to_json` `  ▸` — Converts YAML to JSON in strict mode, so duplicate keys and bad indentation come back as an error rather than a silently last-wins value.
 
 ## collaboration (28)
 
@@ -778,7 +778,7 @@ _Audio/video/image info, transcode, thumbnails, waveform_
 - `pro_fetch_pdf_ocr` `  ·` — Run OCR on scanned PDF pages
 - `pro_fetch_screenshot_full_page` `  ·` — Take a full-length screenshot of a page
 - `pro_fetch_screenshot_page` `  ·` — Take a viewport screenshot of a page
-- `pro_fetch_svg_to_png` `  ·` — Render an SVG to PNG
+- `pro_fetch_svg_to_png` `  ·` — Renders an SVG to PNG with sharp, and refuses input that is not actually SVG — an XML file has no magic bytes to check.
 - `pro_fetch_thumbnail_generate` `  ·` — Generate a small thumbnail from an image or video
 - `pro_fetch_video_metadata` `  ·` — Get duration codec and stream info of a video
 
@@ -829,8 +829,8 @@ _Sessions, cookies, basic/bearer fetch, OAuth device flow, scope audit_
 - `pro_fetch_github_auth_status` `  ▸` — Check GitHub token validity and scopes
 - `pro_fetch_oauth_device_flow` `  ▸` — Run the OAuth device flow for a provider
 - `pro_fetch_scopes_audit` `  ▸` — Audit granted scopes against needed scopes
-- `pro_fetch_session_list` `  ▸` — List saved sessions
-- `pro_fetch_session_restore` `  ▸` — Restore a saved session
+- `pro_fetch_session_list` `  ▸` — Lists the auth sessions this server has stored, with each id and when it was saved, plus the total count.
+- `pro_fetch_session_restore` `  ▸` — Restores a previously saved auth session by id from this server’s cache, and says when it is gone or expired.
 - `pro_fetch_session_revoke` `  ▸` — Revoke and delete a saved session
 - `pro_fetch_session_save` `  ▸` — Persist the current session state
 

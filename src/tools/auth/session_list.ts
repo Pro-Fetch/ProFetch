@@ -8,7 +8,8 @@ import { result } from '../../core/format.js';
  */
 export default defineTool({
   name: 'pro_fetch_session_list',
-  description: 'List saved sessions',
+  description:
+    'Lists the auth sessions this server has stored, with each id and when it was saved, plus the total count.',
   category: 'auth',
   inputSchema: {
     type: 'object',

@@ -44,7 +44,8 @@ function convertElement(element: XmlElement): XmlValue {
  */
 export default defineTool({
   name: 'pro_fetch_xml_to_json',
-  description: 'Convert XML to JSON',
+  description:
+    'Converts XML — from a URL or already-loaded text — into JSON, and returns the parser errors it met instead of guessing a shape.',
   category: 'convert',
   inputSchema: {
     type: 'object',

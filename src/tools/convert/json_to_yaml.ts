@@ -10,7 +10,8 @@ import { view } from '../../core/input.js';
  */
 export default defineTool({
   name: 'pro_fetch_json_to_yaml',
-  description: 'Convert JSON to YAML',
+  description:
+    'Converts JSON to YAML from a URL or already-loaded text; input that is not JSON is reported, not echoed back as a success.',
   category: 'convert',
   inputSchema: {
     type: 'object',

@@ -9,7 +9,8 @@ import { readTextSource } from '../../core/text-source.js';
  */
 export default defineTool({
   name: 'pro_fetch_yaml_to_json',
-  description: 'Convert YAML to JSON',
+  description:
+    'Converts YAML to JSON in strict mode, so duplicate keys and bad indentation come back as an error rather than a silently last-wins value.',
   category: 'convert',
   inputSchema: {
     type: 'object',

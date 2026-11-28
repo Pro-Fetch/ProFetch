@@ -15,7 +15,7 @@ import { view, pathStr } from '../../core/input.js';
 type JsonRow = Record<string, unknown>;
 export default defineTool({
   name: 'pro_gh_releases_list',
-  description: 'List releases with notes',
+  description: 'Lists a repository’s releases with their notes, walking the paginated API up to the requested limit.',
   category: 'github',
   inputSchema: ghSchema(['owner', 'repo', 'per_page', 'max_pages'], ['owner', 'repo']),
   async handler(input) {

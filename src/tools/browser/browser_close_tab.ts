@@ -7,7 +7,8 @@ import { runBrowserAction } from '../../core/browser-tools.js';
  */
 export default defineTool({
   name: 'pro_browser_browser_close_tab',
-  description: 'Close a tab by index',
+  description:
+    'Closes one browser tab by index (the last one when no index is given) and moves the session to a surviving tab.',
   category: 'browser',
   inputSchema: {
     type: 'object',

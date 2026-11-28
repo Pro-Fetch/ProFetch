@@ -14,7 +14,8 @@ import { defineTool } from '../../core/tool.js';
 import { view } from '../../core/input.js';
 export default defineTool({
   name: 'pro_gh_gist_read',
-  description: 'Read a Gist by ID',
+  description:
+    'Reads one Gist by id and returns its files; an empty id is refused rather than calling /gists/undefined and reporting a 404.',
   category: 'github',
   inputSchema: ghSchema(['gist_id'], ['gist_id']),
   async handler(input) {
