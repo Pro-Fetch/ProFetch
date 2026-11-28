@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import '../src/loader.js';
 import { callTool } from '../src/router.js';
 import { closeIndex, ftsQuery } from '../src/core/local-index.js';
+import { sqliteFts5Support } from '../src/core/sqlite-driver.js';
 import { skipBlockWithout } from './helpers/env-guard.js';
 import type { ToolResult } from '../src/core/types.js';
 
@@ -32,8 +33,11 @@ async function driverPresent(): Promise<boolean> {
   }
 }
 
-const available = await driverPresent();
-if (!available) skipBlockWithout(FILE, 'better-sqlite3', 'optional dependency not installed', false);
+const available = (await driverPresent()) && (await sqliteFts5Support());
+// Two ways this suite cannot run: no driver at all, or a driver whose SQLite build has no FTS5 module
+// (measured: Node 22.13.1's bundled `node:sqlite` is SQLite 3.47.2 without FTS5).
+if (!available)
+  skipBlockWithout(FILE, 'better-sqlite3', 'driver missing, or FTS5 unavailable in the active driver', false);
 
 let dir = '';
 function textOf(result: ToolResult): string {

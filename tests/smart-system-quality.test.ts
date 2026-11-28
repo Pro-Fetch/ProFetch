@@ -1,5 +1,6 @@
 import { describe, it, expect, beforeEach, afterEach, beforeAll, afterAll } from 'vitest';
-import { moduleAvailable, skipBlockWithout } from './helpers/env-guard.js';
+import { skipBlockWithout } from './helpers/env-guard.js';
+import { requireSqliteDriver } from '../src/core/sqlite-driver.js';
 import { rmSync } from 'node:fs';
 import { readFileSync } from 'node:fs';
 import '../src/loader.js';
@@ -348,18 +349,35 @@ describe('coverage composites reach the packs that had none', () => {
 // `better-sqlite3` is an optional dependency: the server is designed to degrade without it, so a clone
 // that did not build the native module must not be reported red. The suite still runs wherever the driver
 // is present, and the skip is declared so the runner can tell it from an unexplained `it.skip`.
-const sqlite = moduleAvailable('better-sqlite3');
+//
+// The gate asks the DRIVER layer, not `require`: on Node 22.13.1 the module resolves and then segfaults
+// the process on the first query (measured 2026-11-28), which in a test worker looks like a vanished
+// file rather than a skipped suite. `requireSqliteDriver` probes in a child process, so this answer is
+// the one the tools will actually get.
+async function sqliteDriverWorks(): Promise<{ ok: boolean; reason: string }> {
+  try {
+    const Ctor = (await requireSqliteDriver()) as new (file: string) => { exec(sql: string): void; close(): void };
+    const handle = new Ctor(':memory:');
+    handle.exec('create table probe(a)');
+    handle.close();
+    return { ok: true, reason: 'sqlite driver answers' };
+  } catch (error) {
+    return { ok: false, reason: error instanceof Error ? error.message : String(error) };
+  }
+}
+
+const sqlite = await sqliteDriverWorks();
 if (!sqlite.ok) skipBlockWithout('tests/smart-system-quality.test.ts', 'better-sqlite3', sqlite.reason, false);
 
 describe.skipIf(!sqlite.ok)('SQLite works without a system binary', () => {
   const db = 'sqlite-tool-test.sqlite';
 
   beforeAll(() => {
-    // Seeded through the same driver the tool uses, so the test does not depend on the CLI either.
+    // Seeded through the same driver the tool uses, so the test does not depend on the CLI either — and
+    // so it cannot segfault a worker on a Node where the native addon is broken.
     return (async () => {
-      const specifier = 'better-sqlite3';
-      const mod = (await import(specifier)) as { default: new (p: string, o?: object) => SqliteHandle };
-      const handle = new mod.default(db);
+      const Ctor = (await requireSqliteDriver()) as new (p: string, o?: object) => SqliteHandle;
+      const handle = new Ctor(db);
       handle.exec('CREATE TABLE items(id INTEGER, name TEXT)');
       handle.prepare('INSERT INTO items VALUES (?, ?)').run(1, 'alpha');
       handle.prepare('INSERT INTO items VALUES (?, ?)').run(2, 'beta');

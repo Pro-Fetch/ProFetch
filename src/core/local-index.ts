@@ -35,7 +35,7 @@ import { existsSync, mkdirSync, statSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { assertWritable } from './read-only-guard.js';
-import { requireSqliteDriver } from './sqlite-driver.js';
+import { requireSqliteDriver, sqliteDriverInfo, sqliteFts5Support } from './sqlite-driver.js';
 import { log } from './log.js';
 
 export interface IndexedDocument {
@@ -161,6 +161,17 @@ export async function openIndex(): Promise<SqliteLike> {
     throw new Error(
       `lokal indeks ishlashi uchun better-sqlite3 kerak — u majburiy bo'lmagan bog'liqlik. ` +
         `Tekshirish: \`npm ls better-sqlite3\`. Asl xato: ${(error as Error).message}`,
+    );
+  }
+
+  // The driver may have fallen back to `node:sqlite`, and Node 22.13.1's own SQLite build has no FTS5
+  // module (measured: `no such module: fts5`). Saying so here is the difference between a tool that
+  // reports a missing capability and one that throws from inside a `CREATE VIRTUAL TABLE`.
+  if (!(await sqliteFts5Support())) {
+    const info = sqliteDriverInfo();
+    throw new Error(
+      `lokal indeks FTS5 talab qiladi — tanlangan drayverda (${info.driver ?? 'no driver reported'}) FTS5 moduli yo‘q. ` +
+        `better-sqlite3 ishlaydigan muhitda (Node 24+) indeks faollashadi. Sabab: ${info.reason || 'FTS5 module missing'}`,
     );
   }
 
