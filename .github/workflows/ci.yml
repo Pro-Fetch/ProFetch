@@ -142,7 +142,15 @@ jobs:
             grep -E '^ *(×|✗|FAIL)' /tmp/vitest.log | head -20 | while IFS= read -r line; do
               printf '::error::%s\n' "$(echo "$line" | sed 's/[%\r]/ /g' | cut -c1-240)"
             done
-            grep -E 'TEST_RUN_INCONCLUSIVE|Worker exited|only [0-9]+ of|AssertionError' /tmp/vitest.log | head -10 | while IFS= read -r line; do
+            grep -E 'TEST_RUN_INCONCLUSIVE|TEST_RUN_FAIL|TEST_RUN_PASS_WITH_TEARDOWN|Worker exited|only [0-9]+ of|AssertionError|ENV_SKIP|native abort during worker teardown' /tmp/vitest.log | head -14 | while IFS= read -r line; do
+              printf '::error::%s\n' "$(echo "$line" | sed 's/[%\r]/ /g' | cut -c1-240)"
+            done
+            # The runner's verdict line is the last thing it prints, and the patterns above miss it when
+            # the failure is a bookkeeping one. Two macOS jobs in run #205 exited 1 with no matching
+            # annotation at all — no lost files, no assertion, no inconclusive line — which left the step
+            # name as the only clue. Six lines of tail is enough to say which verdict happened; a log dump
+            # is not.
+            tail -10 /tmp/vitest.log | grep -E 'TEST_RUN|vitest exit code|note:' | head -6 | while IFS= read -r line; do
               printf '::error::%s\n' "$(echo "$line" | sed 's/[%\r]/ /g' | cut -c1-240)"
             done
           fi

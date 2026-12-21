@@ -1,18 +1,20 @@
 #!/usr/bin/env node
 /**
- * The coverage ratchet: the recorded percentages must equal the measured ones.
+ * The coverage ratchet: measured coverage may not fall silently below the recorded floor.
  *
  * ## What the vitest thresholds do not do
  *
  * `vitest.config.ts` floors coverage at statements/branches/functions/lines. A floor stops a collapse and
- * says nothing about a slide: functions sit at 44% here, so a change that loses two points of function
- * coverage while gaining four of line coverage passes every threshold and nobody notices. Worse, a floor
- * can only ever be lowered in a hurry — which is exactly what happens on a Friday.
+ * says nothing about a slide: the recorded floors are 65/55/44/65 while the measured suite is
+ * **77.9 / 74.4 / 75.8 / 77.9** (v8, 2026-11-28) — a function floor thirty-one points under reality
+ * protects nothing, and lowering it in a hurry is exactly what happens on a Friday.
  *
- * So the recorded number IS the measured number, compared with equality in both directions: coverage that
- * drops fails, and coverage that rises fails too until `npm run coverage:sync` records it. That is the
- * same discipline as `scripts/typecheck-ratchet.mjs` (which this file is deliberately shaped like), and
- * the reason is the same: a gate that tolerates drift in one direction ends up tolerating it in both.
+ * So the recorded numbers are the measured ones, and the gate is directional: **more than half a point
+ * below the record fails; anything above it passes, with a note asking for `coverage:sync`** so the gain
+ * becomes the new floor. Equality in both directions was tried first and broke the day it shipped —
+ * Actions run #205's Linux coverage job failed against a record measured on Windows, because
+ * platform-dependent suites skip differently and the percentages move by tenths. A gate that fails for
+ * the operating system it ran on is a gate someone turns off.
  *
  * ## Where the numbers come from
  *
@@ -34,6 +36,13 @@ const SYNC = process.argv.includes('--sync');
 
 /** The four vitest reports `json-summary` carries per metric; only percentages are gated. */
 const METRICS = ['statements', 'branches', 'functions', 'lines'];
+
+/**
+ * How far below the record a measurement may fall before it is a failure. Half a point absorbs the
+ * jitter between runs (a timing-dependent test that skips, a fixture whose branch count moves) without
+ * letting real erosion through.
+ */
+const TOLERANCE = 0.5;
 
 if (!existsSync(summaryPath)) {
   console.error('COVERAGE_RATCHET_FAIL');
@@ -90,20 +99,36 @@ for (const metric of METRICS) {
   const before = recorded.measured?.[metric];
   if (typeof before !== 'number') {
     problems.push(`${metric}: yozuvda son yo‘q, o‘lchangan ${measured[metric]}`);
-  } else if (before > measured[metric]) {
-    problems.push(`${metric}: yozilgan ${before}%, o‘lchangan ${measured[metric]}% — qoplama pasaydi`);
-  } else if (before < measured[metric]) {
-    problems.push(`${metric}: o‘lchangan ${measured[metric]}%, yozilgan ${before}% — oshdi, yozuv yangilanmadi`);
+  } else if (before - measured[metric] > TOLERANCE) {
+    problems.push(
+      `${metric}: yozilgan ${before}%, o‘lchangan ${measured[metric]}% — qoplama ${TOLERANCE} punktdan ko‘p pasaydi`,
+    );
   }
+  // An increase is not a failure. The first version demanded equality in both directions and broke the
+  // same day it shipped: the record came from a Windows run, the CI job runs on Linux, and the two
+  // differ by tenths because platform-dependent suites skip differently. A gate that fails for the
+  // operating system it happens to run on is a gate someone switches off. The rule now is directional:
+  // never silently below the record, freely above it — and re-recording turns that gain into the new
+  // floor, which is the point of a ratchet.
 }
 
 if (problems.length) {
   console.error('COVERAGE_RATCHET_FAIL');
   for (const line of problems) console.error('- ' + line);
-  console.error('- Ikkala yo‘nalish ham yozuvni talab qiladi: `npm run coverage:sync` (bir o‘zgarishda).');
+  console.error('- Qoplama yozilgan past chegara ostiga tushdi. `npm run coverage:sync` — faqat qasddan.');
   process.exit(1);
 }
 
 console.log(
   'COVERAGE_RATCHET_PASS ' + METRICS.map((m) => `${m}=${measured[m]}%`).join(' ') + ' (o‘lchangan: v8/json-summary)',
 );
+
+// A rise is allowed through, but it has to be visible: without this line the record quietly keeps an
+// old, lower floor and the ratchet stops defending the coverage that actually exists.
+const gained = METRICS.filter((m) => measured[m] - (recorded.measured?.[m] ?? 0) > TOLERANCE);
+if (gained.length) {
+  console.log(
+    `note: ${gained.map((m) => `${m} ${recorded.measured[m]}% -> ${measured[m]}%`).join(', ')} — ` +
+      '`npm run coverage:sync` bilan yangi past chegarani yozib qo‘ying.',
+  );
+}
