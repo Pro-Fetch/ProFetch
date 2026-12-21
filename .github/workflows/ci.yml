@@ -78,7 +78,7 @@ jobs:
         # Gates the dependencies that actually ship in the published package: a HIGH or CRITICAL in the
         # shipped runtime tree fails here. `--omit=dev` is the point — the dev tree is not in the tarball,
         # and blocking a release on it would only teach people to ignore the report.
-        run: npm audit --omit=dev --audit-level=high
+        run: node scripts/ci-step.mjs "npm audit (production)" npm audit --omit=dev --audit-level=high
 
       - name: Dependency audit (dev tree, reported)
         # Dev-only advisories are surfaced here, visibly, on every run. They deliberately do not block,
@@ -90,12 +90,12 @@ jobs:
         run: npm audit --audit-level=high
 
       - name: Type check
-        run: npm run lint
+        run: node scripts/ci-step.mjs "Type check" npm run lint
 
       - name: Format check
         # `check` and `prepublishOnly` gate on Prettier; running it here too means an unformatted PR
         # is red in CI instead of only failing the maintainers' local `npm run check` step.
-        run: npm run format:check
+        run: node scripts/ci-step.mjs "Format check" npm run format:check
 
       # Chromium for the browser tests, installed explicitly.
       #
@@ -116,13 +116,13 @@ jobs:
         run: npx playwright install-deps chromium
 
       - name: Static verification
-        run: npm run verify:static
+        run: node scripts/ci-step.mjs "Static verification" npm run verify:static
 
       - name: Registry verification
-        run: npm run verify:registry
+        run: node scripts/ci-step.mjs "Registry verification" npm run verify:registry
 
       - name: Build
-        run: npm run build
+        run: node scripts/ci-step.mjs "Build" npm run build
 
       # A failed run has to be diagnosable by somebody who cannot read the Actions log.
       #
@@ -149,7 +149,7 @@ jobs:
           exit "$code"
 
       - name: Verify the published tarball is executable and secret-free
-        run: npm run verify:package
+        run: node scripts/ci-step.mjs "Verify tarball" npm run verify:package
 
   # Enforces the Vitest coverage floors (statements/branches/functions/lines). Those thresholds only
   # take effect for a run that passes --coverage, which neither the matrix `npm test` nor CI did before,
@@ -172,7 +172,13 @@ jobs:
         run: npx playwright install --with-deps chromium
 
       - name: Run tests with coverage
-        run: npm run test:coverage
+        run: node scripts/ci-step.mjs "test:coverage" npm run test:coverage
+
+      # The thresholds above stop a collapse; this stops a slide. Coverage that moves in either
+      # direction fails until `npm run coverage:sync` records what was measured, so "functions fell from
+      # 44% to 42%" is a named diff in a PR rather than a number nobody noticed until it was 30%.
+      - name: Ratchet the recorded coverage
+        run: node scripts/ci-step.mjs "coverage:check" npm run coverage:check
 
   # Alpine/musl is where the native binaries (`sharp`, `@napi-rs/canvas`, `better-sqlite3`)
   # usually fail to build. The server must still boot there and degrade to "this tool is
@@ -198,7 +204,7 @@ jobs:
         run: npm ci --ignore-scripts
 
       - name: Build
-        run: npm run build
+        run: node scripts/ci-step.mjs "Build" npm run build
 
       # The server must boot with the native binaries absent, which is what a slim container or a
       # failed node-gyp build looks like. Removing what `--ignore-scripts` may still have placed
@@ -211,10 +217,10 @@ jobs:
           node -e "import('./dist/server.js').then(()=>{console.log('BOOT_OK')}).catch(e=>{console.error('BOOT_FAIL',e.code||e.message);process.exit(1)})"
 
       - name: Static checks still pass without native binaries
-        run: npm run verify:static
+        run: node scripts/ci-step.mjs "Static verification" npm run verify:static
 
       - name: Registry still verifies
-        run: npm run verify:registry
+        run: node scripts/ci-step.mjs "Registry verification" npm run verify:registry
 
   publish-dry-run:
     name: Pack check

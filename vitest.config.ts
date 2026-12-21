@@ -74,7 +74,9 @@ export default defineConfig({
     hookTimeout: 60_000,
     coverage: {
       provider: 'v8',
-      reporter: ['text-summary', 'lcov'],
+      // `json-summary` is what `scripts/coverage-ratchet.mjs` reads: the text summary is for humans and
+      // lcov for tooling, but a gate needs machine-readable percentages to compare against a record.
+      reporter: ['text-summary', 'lcov', 'json-summary'],
       reportsDirectory: 'coverage',
       include: ['src/**/*.ts'],
       exclude: ['src/**/*.d.ts'],

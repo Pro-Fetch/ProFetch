@@ -7,6 +7,19 @@ versiya semver bo'yicha.
 
 ### Added
 
+- **Coverage ratcheti: `scripts/coverage-ratchet.mjs` + `npm run coverage:check` / `coverage:sync`.**
+  `vitest.config.ts`dagi bo'sag'alarning (statements 65, branches 55, functions 44, lines 65)
+  yonish nuqsoni bor: ular pasayishdan asraydi, siljishdan yo'q. O'lchangan haqiqat (v8, to'liq
+  suite — 136 fayl / 2139 test): **statements 77.9 / branches 74.4 / functions 75.8 / lines 77.9**.
+  Ya'ni functions bo'sag'asi bugungi holatdan 31 punkt pastda — uni pasaytirsa ham, o'stirsa ham
+  hech kim sezmays. Ratchet buni teskaris qiladi: yozilgan son = o'lchangan son, ikkala tomonga ham
+  (tushsa xato, oshsa `coverage:sync` bilan yozib qo'yish talab qilinadi). Shuning uchun
+  `json-summary` reporteri qo'shildi va CI coverage jobiga `coverage:check` qadami ulandi.
+- **`scripts/ci-step.mjs` — qadam yiqilganda nomini annotatsiyaga yozadi.** Ikki run ~3 daqiqada
+  qizil bo'ldi, annotatsiyalarda esa "qaysi qadam" yo'q edi: Actions logini o'qish uchun turgan
+  sessiya kerak, check-run annotatsiyasi uchun kerak emas. Endi qadam `::error title=<step>::qadam
+yiqildi (exit N / signal X)` chiqaradi — keyingi qizil run o'zini aytadi. Ikkala yo'l tekshirildi:
+  muvaffaqiyatda exit 0, qasddan yiqitilganda exit 3 + annotatsiya.
 - **`docs/SUPPORT.md` — o'lchangan Node × addon matritsasi.** Windows x64, Node 24.21 va 22.13.1
   (CI'dagi quyi chegara) da har bir majburiy bo'lmagan addon alohida jarayonda sinondi:
   `better-sqlite3` — 24'da OK, 22.13.1'da `require` OK lekin **birinchi so'rovda exit 3221225477

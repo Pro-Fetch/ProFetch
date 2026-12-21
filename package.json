@@ -65,6 +65,8 @@
     "test": "node scripts/run-tests.mjs",
     "test:sync": "node scripts/run-tests.mjs --sync",
     "test:coverage": "node scripts/run-tests.mjs --coverage",
+    "coverage:check": "node scripts/coverage-ratchet.mjs",
+    "coverage:sync": "node scripts/coverage-ratchet.mjs --sync",
     "verify:package": "npm run build && node scripts/verify-package.mjs",
     "verify:registry": "tsx scripts/verify-registry.mts",
     "verify:mcp-registry": "node scripts/verify-mcp-registry.mjs",

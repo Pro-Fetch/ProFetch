@@ -1,0 +1,11 @@
+{
+  "note": "O'lchanadi, qo'lda yozilmaydi. `npm run coverage:check` shu sonlar bilan solishtiradi.",
+  "source": "coverage/coverage-summary.json (vitest json-summary, v8 provider)",
+  "generatedFrom": "npm run test:coverage",
+  "measured": {
+    "statements": 77.9,
+    "branches": 74.4,
+    "functions": 75.8,
+    "lines": 77.9
+  }
+}
