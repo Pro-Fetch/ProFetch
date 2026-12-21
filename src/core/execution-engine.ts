@@ -130,6 +130,37 @@ const counters = new Map<
 >();
 const inFlight = new Map<string, number>();
 
+/**
+ * The most recent durations per tool, for percentiles.
+ *
+ * `averageDurationMs` was the only latency figure anyone could ask for, and an average over a tool that
+ * answers in 40 ms nine times and in 90 s once reports "9 s" — which describes neither the normal call
+ * nor the pathological one. A bounded window keeps the tail visible without keeping history forever:
+ * 200 samples per tool at 771 tools is a few hundred kilobytes, and a long-running server is exactly
+ * where an unbounded array of numbers would be the problem.
+ */
+const SAMPLE_WINDOW = 200;
+const durationSamples = new Map<string, number[]>();
+
+function observeDuration(name: string, stats: { maxDurationMs: number }, durationMs: number): void {
+  stats.maxDurationMs = Math.max(stats.maxDurationMs, durationMs);
+  let samples = durationSamples.get(name);
+  if (!samples) {
+    samples = [];
+    durationSamples.set(name, samples);
+  }
+  samples.push(durationMs);
+  if (samples.length > SAMPLE_WINDOW) samples.splice(0, samples.length - SAMPLE_WINDOW);
+}
+
+/** Nearest-rank percentile over the recorded window; `null` when nothing has run yet. */
+function percentile(samples: number[] | undefined, p: number): number | null {
+  if (!samples || samples.length === 0) return null;
+  const sorted = [...samples].sort((a, b) => a - b);
+  const index = Math.min(sorted.length - 1, Math.max(0, Math.ceil((p / 100) * sorted.length) - 1));
+  return sorted[index] ?? null;
+}
+
 function gateFor(category: string): Semaphore {
   let gate = categoryGates.get(category);
   if (!gate) {
@@ -195,7 +226,7 @@ export async function executeTool<T>(
     const durationMs = Date.now() - started;
     stats.errors++;
     stats.totalDurationMs += durationMs;
-    stats.maxDurationMs = Math.max(stats.maxDurationMs, durationMs);
+    observeDuration(tool.name, stats, durationMs);
     stats.lastStatus = 'error';
     const code =
       error instanceof Error && 'code' in error ? String((error as Error & { code?: unknown }).code) : 'POLICY_BLOCKED';
@@ -225,7 +256,7 @@ export async function executeTool<T>(
     stats.errors++;
     if (isTimeout) stats.timeouts++;
     stats.totalDurationMs += durationMs;
-    stats.maxDurationMs = Math.max(stats.maxDurationMs, durationMs);
+    observeDuration(tool.name, stats, durationMs);
     stats.lastStatus = isTimeout ? 'timeout' : 'error';
     const code =
       error instanceof ExecutionError
@@ -372,7 +403,7 @@ export async function executeTool<T>(
         stats.success++;
       }
       stats.totalDurationMs += durationMs;
-      stats.maxDurationMs = Math.max(stats.maxDurationMs, durationMs);
+      observeDuration(tool.name, stats, durationMs);
       stats.lastStatus = reportedFailure ? 'error' : 'success';
       const metadata: ExecutionMetadata = {
         requestId,
@@ -414,6 +445,12 @@ export function executionStats(): {
       maxDurationMs: number;
       lastStatus: string;
       lastRunAt?: string;
+      /** Nearest-rank percentiles over the last 200 calls, `null` until that many exist. */
+      p50Ms: number | null;
+      p95Ms: number | null;
+      p99Ms: number | null;
+      /** How many calls the percentiles are computed from — a 1-sample p95 is not a latency figure. */
+      samples: number;
     }
   >;
   inFlightByCategory: Record<string, number>;
@@ -444,8 +481,15 @@ export function executionStats(): {
           success: item.success,
           errors: item.errors,
           timeouts: item.timeouts,
+          // Lifetime average, kept for continuity — and next to the percentiles on purpose: the average
+          // answers "what does this cost in aggregate", p50 answers "what does a normal call feel like",
+          // p99 answers "what does the worst caller get". One number cannot do all three.
           averageDurationMs: item.calls ? Math.round(item.totalDurationMs / item.calls) : 0,
           maxDurationMs: item.maxDurationMs,
+          p50Ms: percentile(durationSamples.get(name), 50),
+          p95Ms: percentile(durationSamples.get(name), 95),
+          p99Ms: percentile(durationSamples.get(name), 99),
+          samples: durationSamples.get(name)?.length ?? 0,
           lastStatus: item.lastStatus,
           ...(item.lastRunAt ? { lastRunAt: item.lastRunAt } : {}),
         },

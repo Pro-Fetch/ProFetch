@@ -215,6 +215,14 @@ versiya semver bo'yicha.
 
 ### Changed
 
+- **`executionStats().byTool` endi `p50Ms` / `p95Ms` / `p99Ms` / `samples` ham qaytaradi.** Avval
+  faqat o'rtacha va maximum bor edi: 40 ms'lik 9 chaqiruv bilan 90 s'lik 1 chaqiruv o'rtasida o'rtacha
+  ~9 s chiqadi — bu ne oddiy, ne patalogik tajriba. Percentile'lar oxirgi 200 chaqiruv oynasi
+  bo'yicha (nearest-rank) va `samples` soni bilan birga beriladi: 1 namunalik p95 — raqam emas. Oyna
+  cheklangan, chunki 771 tool uchun cheklanmagan massiv uzoq yashovchi serverning o'z muammosi
+  bo'lardi. `pro_admin_usage_stats` va `pro_health_check` yangi maydonlarni o'zgartirishsiz ko'rsatadi.
+  Test: `latency-stats.test.ts` (3 ta) — tartib (`p50 ≤ p95 ≤ p99 ≤ max`), quyidan pas bo'lmasligi va
+  240 chaqiruvdan keyin `samples ≤ 200`.
 - README birinchi ekranidan bitta va'da va bitta haqiqiy input→output namunasi boshlanadi
   (`pro_repo_audit`: 15 ichki chaqiruv, hammasi ok, 10,4 s, 5,2 KB — 2026-11-22 o'lchangan);
   "771 tool" esa ikkinchi o'rinda.
