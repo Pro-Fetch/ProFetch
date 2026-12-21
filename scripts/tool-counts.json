@@ -69,8 +69,8 @@
     "pro_data_pipeline",
     "pro_synthesize"
   ],
-  "testFiles": 137,
-  "testCount": 2142,
+  "testFiles": 138,
+  "testCount": 2147,
   "coverageComposites": {
     "pro_workspace_ops": {
       "categories": [

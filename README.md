@@ -31,7 +31,7 @@
   <a href="https://www.npmjs.com/package/@pro-fetch/mcp"><img alt="npm" src="https://img.shields.io/npm/v/@pro-fetch/mcp?label=npm&logo=npm"></a>
   <a href="https://nodejs.org"><img alt="node" src="https://img.shields.io/badge/node-%3E%3D22.13-5FA04E?logo=node.js"></a>
   <a href="./LICENSE"><img alt="license" src="https://img.shields.io/badge/license-MIT-blue"></a>
-  <a href="./scripts/tool-counts.json"><img alt="tests" src="https://img.shields.io/badge/tests-2142%20passing-555?logo=vitest"></a>
+  <a href="./scripts/tool-counts.json"><img alt="tests" src="https://img.shields.io/badge/tests-2147%20passing-555?logo=vitest"></a>
   <a href="https://github.com/Pro-Fetch/ProFetch/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/Pro-Fetch/ProFetch/actions/workflows/ci.yml/badge.svg?branch=main"></a>
 </p>
 
@@ -243,6 +243,12 @@ into `introduce` as `enforced` and `not_guaranteed` rather than glossed over.
 - **Process** — media bytes are identified by signature before any decoder sees them, every
   `import().then()` chain carries a `.catch()`, and `uncaughtException`/`unhandledRejection` log to
   stderr instead of killing the server.
+- **Answer size** — a JSON answer is shrunk to 30 000 characters and stays valid JSON (the largest array
+  is trimmed and the totals are kept), and a text answer is cut at 120 000 characters (~30 000 tokens)
+  with a `[CEHRA: …]` line naming the size it withheld. Both are ceilings, not targets: before the text
+  ceiling existed, eight local convert calls returned between 39 389 and 300 002 characters with nothing
+  to distinguish an excerpt from a complete document. `PRO_FETCH_MAX_TEXT_CHARS` raises the limit when a
+  call genuinely needs the whole payload.
 
 ## Simple and MAX mode
 
@@ -408,7 +414,7 @@ npm run check
 | ----------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `verify:static`   | structural invariants: published counts, required smart tools, synonym vocabulary, no template dispatcher, image bytes validated before OCR, and that the README category table still matches the manifest                                                                                                                                                                                                             |
 | `verify:registry` | boots the real registry: **771 tools / 47 categories / all four profile counts**, every tool has a schema and a handler                                                                                                                                                                                                                                                                                                |
-| `test`            | **2142 tests** across 137 files — SSRF, redirects, permission policy, output sandbox, timeouts, every tool's input contract, every internal tool reference, live provider-failure behaviour                                                                                                                                                                                                                            |
+| `test`            | **2147 tests** across 138 files — SSRF, redirects, permission policy, output sandbox, timeouts, every tool's input contract, every internal tool reference, live provider-failure behaviour                                                                                                                                                                                                                            |
 | `verify:package`  | the published tarball has its shebang and `files` allowlist, and zero credentials or source files. The step prints the file count it measured (703 files / 702 scanned on 2026-11-17); no count is typed into this table, because a typed one went stale here twice                                                                                                                                                    |
 | `audit:schema`    | schemas against the code behind them — **a step of `npm run check`**: fails on a declared property the code never reads, or a required argument it never reads. Categories whose schema is rewritten by `applyCategorySchema` are measured but excluded from the gate, and the run says how many                                                                                                                       |
 | `lint:types`      | tests and scripts are typechecked too, against a **measured** debt record: `npm run lint` only covers `src`, so turning the check on over everything measured 103 errors, 12 of them real defects that are fixed. The gate demands that the recorded count in `scripts/type-debt.json` equals the measured one — a new type error fails, and so does improving the number without recording it. It does not claim zero |

@@ -272,13 +272,24 @@ to deeply equal []` bilan yiqildi, so'ng u fayl chiqarib tashlandi.
 
 ### Changed
 
+- **Matn javoblariga xavfsizlik chopari qo'shildi: `MAX_TEXT_CHARS` = 120 000 belgi.** O'lchangan
+  asos: `jsonBlock` 30 000 belgida siqilardi, `result()` yo'li umuman chegaralanmagan edi — lokal
+  kiritmalar bilan sakkizta convert chaqiruvi **39 389 … 300 002 belgi** qaytardi va hech qaysiida
+  "bu butun hujjatmi yoki parchami" deyiluvchi belgi yo'q edi. Endi chegara qo'llansa, javob oxiriga
+  `[CEHRA: to'liq javob N belgi edi, M belgisi qaytarildi …]` qatori qo'shiladi (yashirin kesish — bu
+  omborda bir necha marta tuzatilgan sinfning o'zi). Qator **chegara**, maqsad emas: 120 000 belgi
+  ≈ 30 000 token; `PRO_FETCH_MAX_TEXT_CHARS` ko'tariladi, pastgi chegara 5 000 belgi (himoya uchun).
+  Yangilanishdan keyin to'liq suite **137/137 fayl** yashil — demak birorta test 120 ming belgidan
+  katta javobga tayanmaydi; 5 ta yangi test kesishni, belgini, hisob raqamlarini va muhit
+  o'zgaruvchisini tekshiradi.
+
 - **`executionStats().byTool` endi `p50Ms` / `p95Ms` / `p99Ms` / `samples` ham qaytaradi.** Avval
   faqat o'rtacha va maximum bor edi: 40 ms'lik 9 chaqiruv bilan 90 s'lik 1 chaqiruv o'rtasida o'rtacha
   ~9 s chiqadi — bu ne oddiy, ne patalogik tajriba. Percentile'lar oxirgi 200 chaqiruv oynasi
   bo'yicha (nearest-rank) va `samples` soni bilan birga beriladi: 1 namunalik p95 — raqam emas. Oyna
   cheklangan, chunki 771 tool uchun cheklanmagan massiv uzoq yashovchi serverning o'z muammosi
   bo'lardi. `pro_admin_usage_stats` va `pro_health_check` yangi maydonlarni o'zgartirishsiz ko'rsatadi.
-  Test: `latency-stats.test.ts` (3 ta) — tartib (`p50 ≤ p95 ≤ p99 ≤ max`), quyidan pas bo'lmasligi va
+  Test: `latency-stats.test.ts` (4 ta) — tartib (`p50 ≤ p95 ≤ p99 ≤ max`), quyidan pas bo'lmasligi va
   240 chaqiruvdan keyin `samples ≤ 200`.
 - README birinchi ekranidan bitta va'da va bitta haqiqiy input→output namunasi boshlanadi
   (`pro_repo_audit`: 15 ichki chaqiruv, hammasi ok, 10,4 s, 5,2 KB — 2026-11-22 o'lchangan);

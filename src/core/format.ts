@@ -1,8 +1,37 @@
 import type { ToolResult } from './types.js';
 import { clipToTokens } from './chunker.js';
 
+/**
+ * The ceiling one text answer may take before it is cut, with the cut announced.
+ *
+ * Measured on this machine, local inputs, no network: eight convert tools returned
+ * 39 389–300 002 characters through `result()` and nothing said so — `jsonBlock` had a 30 000-char
+ * shrink, the text path had none. 120 000 characters is roughly 30 000 tokens, which is past the point
+ * where an answer is useful in a context window and far past any tool's intended output; the number is
+ * a safety ceiling, not a size target, and an operator can raise it
+ * (`PRO_FETCH_MAX_TEXT_CHARS`) when a call legitimately needs the whole document.
+ */
+export const MAX_TEXT_CHARS = Math.min(
+  Math.max(Number(process.env.PRO_FETCH_MAX_TEXT_CHARS ?? 120_000) || 120_000, 5_000),
+  2_000_000,
+);
+
+function capText(text: string): string {
+  if (text.length <= MAX_TEXT_CHARS) return text;
+  // Cut on a line boundary when one is within reach: a mid-word stop reads as corruption, a line stop
+  // reads as an excerpt.
+  const head = text.slice(0, MAX_TEXT_CHARS);
+  const at = head.lastIndexOf('\n');
+  const kept = at > MAX_TEXT_CHARS * 0.6 ? head.slice(0, at) : head;
+  return (
+    kept +
+    `\n\n[CEHRA: to'liq javob ${text.length} belgi edi, ${kept.length} belgisi qaytarildi. ` +
+    `Gavjumni oshirish: PRO_FETCH_MAX_TEXT_CHARS; kamaytirish: max_chars / maxTokens parametri.]`
+  );
+}
+
 export function result(text: string): ToolResult {
-  return { content: [{ type: 'text', text }] };
+  return { content: [{ type: 'text', text: capText(text) }] };
 }
 
 export function fail(text: string): ToolResult {
