@@ -16,6 +16,7 @@ import { tail } from '../../core/log.js';
 import { defineTool } from '../../core/tool.js';
 import { nativeMediaAvailable } from '../../core/media-tools.js';
 import { playwrightAvailable } from '../../core/browser-tools.js';
+import { sqliteDriverInfo, sqliteFts5Support } from '../../core/sqlite-driver.js';
 import { view } from '../../core/input.js';
 export default defineTool({
   name: 'pro_fetch_diagnostics',
@@ -37,6 +38,14 @@ export default defineTool({
         release: process.platform === 'win32' ? (process.env.OS ?? undefined) : process.release.name,
         native_media: await nativeMediaAvailable(),
         playwright: await playwrightAvailable(),
+        // Which SQLite path this process actually got, and whether it can do full-text search.
+        // `require('better-sqlite3')` succeeding says nothing — on Node 22.13.1 it loads and the first
+        // query kills the process, so the answer has to come from the probe in `sqlite-driver.ts`.
+        sqlite: {
+          driver: sqliteDriverInfo().driver ?? 'not chosen yet',
+          reason: sqliteDriverInfo().reason,
+          fts5: await sqliteFts5Support(),
+        },
       },
       cache: cache.stats(),
       rate_limit: bucketsSnapshot(),

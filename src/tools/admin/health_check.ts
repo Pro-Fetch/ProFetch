@@ -6,6 +6,7 @@ import { result, jsonBlock, fail } from '../../core/format.js';
 import { estimateTokens, clipToTokens } from '../../core/chunker.js';
 import { cache } from '../../core/cache.js';
 import { bucketsSnapshot } from '../../core/ratelimit.js';
+import { sqliteDriverInfo, sqliteFts5Support } from '../../core/sqlite-driver.js';
 import { tail } from '../../core/log.js';
 
 /**
@@ -31,13 +32,20 @@ export default defineTool({
       node: process.version,
       tools: allTools().length,
       cache: cache.stats(),
+      // Which SQLite path this process got, and whether full-text search is available in it.
+      sqlite: { driver: sqliteDriverInfo().driver ?? 'not chosen yet', fts5: await sqliteFts5Support() },
       execution: runtime.totals,
       network: networkConcurrencyStats(),
       configuredConcurrency: {
-        tools: process.env.PRO_FETCH_MAX_CONCURRENCY ?? '32',
-        perCategory: process.env.PRO_FETCH_MAX_CATEGORY_CONCURRENCY ?? '8',
-        network: process.env.PRO_FETCH_MAX_NETWORK_CONCURRENCY ?? '32',
-        perHost: process.env.PRO_FETCH_MAX_PER_HOST_CONCURRENCY ?? '4',
+        // These are the values the code actually falls back to (`boundedEnv` calls in
+        // `execution-engine.ts` and `network-gate.ts`). They used to read 32/8/32/4 here, which is a
+        // different set from the defaults the server runs with — a health report that disagrees with the
+        // code is worse than one that says nothing.
+        tools: process.env.PRO_FETCH_MAX_CONCURRENCY ?? '64',
+        perCategory: process.env.PRO_FETCH_MAX_CATEGORY_CONCURRENCY ?? '16',
+        network: process.env.PRO_FETCH_MAX_NETWORK_CONCURRENCY ?? '64',
+        perHost: process.env.PRO_FETCH_MAX_PER_HOST_CONCURRENCY ?? '8',
+        queue: process.env.PRO_FETCH_MAX_QUEUE ?? '512',
       },
     });
   },
