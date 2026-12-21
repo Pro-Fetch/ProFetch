@@ -1,7 +1,7 @@
 {
   "command": "tsc -p tsconfig.check.json --pretty false",
   "note": "O‘lchanadi, qo‘lda yozilmaydi. `npm run lint:types` shu son bilan o‘lchovni solishtiradi.",
-  "total": 91,
+  "total": 90,
   "files": {
     "tests/count-sites.test.ts": 20,
     "scripts/sync-manifest.mts": 9,
@@ -27,7 +27,6 @@
     "tests/document-envelope.test.ts": 1,
     "tests/github-schema.test.ts": 1,
     "tests/helpers/liveGate.ts": 1,
-    "tests/operator-policy-regressions.test.ts": 1,
     "tests/pinned-proxy.test.ts": 1,
     "tests/regressions-jim-javob.test.ts": 1,
     "tests/resilience.test.ts": 1,

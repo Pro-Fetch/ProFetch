@@ -99,7 +99,7 @@ function runVitest(attempt) {
 // importing here would spawn a nested suite run and, on failure, call process.exit inside the test
 // worker. Measured - "Error: process.exit unexpectedly called with 1" against a file with 0 tests.
 // See scripts/vitest-summary.mjs, and tests/operator-policy-regressions.test.ts for the parsing cases.
-const { evaluateSummary } = await import(new URL('./vitest-summary.mjs', import.meta.url));
+const { evaluateSummary, teardownFaultVerdict } = await import(new URL('./vitest-summary.mjs', import.meta.url));
 
 function evaluate(output) {
   return evaluateSummary(output, { expectedTestFiles, expectedTests });
@@ -289,6 +289,21 @@ for (let attempt = 1; attempt <= MAX_ATTEMPTS; attempt++) {
           '(worker teardown fault); retrying.',
       );
       continue;
+    }
+    if (teardownFaultVerdict(result, { exitCode: code })) {
+      // Everything ran and nothing failed; the exit code comes from the worker teardown fault that
+      // `vitest.config.ts` documents. This is reported by name, and as a CI warning, rather than turned
+      // into a pass silently or a failure that hides the distinction.
+      console.warn(
+        `::warning title=native teardown fault::${result.reportedFiles} fayl / ${result.reportedTests} test ` +
+          `to'liq o'tdi, lekin vitest ${attempt}/${MAX_ATTEMPTS} urinishda ham teardown aborti bilan chiqdi ` +
+          `(kod ${code}; signature: ${result.abortSignature || 'unknown'}). Hech bir test tushib qolmadi.`,
+      );
+      console.log(
+        `TEST_RUN_PASS_WITH_TEARDOWN_FAULT files=${result.reportedFiles} tests=${result.reportedTests} ` +
+          `attempts=${attempt}/${MAX_ATTEMPTS}`,
+      );
+      process.exit(0);
     }
     console.error(
       `TEST_RUN_INCONCLUSIVE files=${result.reportedFiles} tests=${result.reportedTests} — ` +

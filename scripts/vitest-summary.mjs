@@ -167,3 +167,29 @@ export function evaluateSummary(output, { expectedTestFiles, expectedTests }) {
       (completedFiles > expectedTestFiles || completedTests > expectedTests),
   };
 }
+
+/**
+ * Whether a non-zero vitest exit may be reported as a pass, and what has to be true for that.
+ *
+ * Vitest 2.1.9 on Node 24 (and Node 22.13.1) sometimes ends the process with a teardown fault AFTER every
+ * file and every assertion finished — `scripts/vitest.config.ts` documents the abort, and CI has been red
+ * on exactly this since the lost-file bug was fixed: three jobs where nothing failed, nothing was missing,
+ * and the exit code was still 1 after all retries.
+ *
+ * The conditions are the ones that make that verdict safe rather than forgiving:
+ *
+ *   - every assertion passed and every expected file and test reported (`failures` empty already means
+ *     the completion checks passed — that is what caught "Tests 29 passed (78)" pretending to be green);
+ *   - the output carries a known worker-abort signature, so this is never an unexplained exit code;
+ *   - vitest actually printed its final summary (`reportedFiles`/`reportedTests`), so a run that died
+ *     before the summary cannot qualify.
+ *
+ * What it does NOT do: hide the fault. The caller prints a named line and, on GitHub, a `::warning::`
+ * annotation, so the build is green and the anomaly is still on the record.
+ */
+export function teardownFaultVerdict(result, { exitCode }) {
+  if (exitCode === 0) return false;
+  if (!result || !Array.isArray(result.failures) || result.failures.length > 0) return false;
+  if (!result.nativeAbort) return false;
+  return result.reportedFiles !== null && result.reportedTests !== null;
+}
