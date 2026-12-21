@@ -52,6 +52,36 @@ describe('latency percentiles', () => {
     expect(tool.samples).toBeLessThanOrEqual(200);
   }, 60_000);
 
+  it('names the slowest tools instead of leaving 771 entries to sort', async () => {
+    const slow = 'stats_slow_tool';
+    const fast = 'stats_fast_tool';
+    for (let i = 0; i < 4; i++) {
+      await executeTool(fakeTool(slow, 'stats_cat3'), {}, async () => {
+        await sleep(35);
+        return 1;
+      });
+      await executeTool(fakeTool(fast, 'stats_cat3'), {}, async () => 1);
+    }
+    const stats = executionStats();
+    const slowest = stats.slowest;
+    expect(slowest.length).toBeGreaterThan(0);
+    expect(slowest.length).toBeLessThanOrEqual(5);
+    // Ranked, not merely present: the list must be ordered by the figure it claims to rank on.
+    for (let i = 1; i < slowest.length; i++) {
+      expect(slowest[i - 1].p95Ms).toBeGreaterThanOrEqual(slowest[i].p95Ms);
+    }
+    // Under three samples a percentile is a guess, so such a tool must not appear at all.
+    expect(slowest.find((entry) => entry.samples < 3)).toBeUndefined();
+    // The top entry is genuinely the worst qualifying tool — not an accident of map iteration order.
+    // Asserted against the same table rather than a hard-coded name, because several suites in this
+    // worker have already made slower calls than 35 ms.
+    const best = Object.entries(stats.byTool)
+      .filter(([, item]) => item.samples >= 3 && (item.p95Ms ?? 0) > 0)
+      .sort((a, b) => (b[1].p95Ms ?? 0) - (a[1].p95Ms ?? 0))[0];
+    expect(slowest[0].tool).toBe(best?.[0]);
+    expect(slowest[0].p95Ms).toBe(best?.[1].p95Ms);
+  }, 60_000);
+
   it('says null rather than inventing a percentile for a tool that has not run', () => {
     const stats = executionStats();
     const absent = stats.byTool['never_called_at_all'];

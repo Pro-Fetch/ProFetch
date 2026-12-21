@@ -456,6 +456,14 @@ export function executionStats(): {
   inFlightByCategory: Record<string, number>;
   /** Who is waiting for a slot, by category. A saturation that is not counted is only noticed as a hang. */
   queueByCategory: Record<string, number>;
+  /**
+   * The five tools with the worst p95, and how many calls that came from.
+   *
+   * `byTool` carries 771 entries, so answering "what is slow right now" meant the caller sorting them.
+   * The samples count travels with the number on purpose: a p95 from three calls is a hint, not a
+   * measurement, and the reader has to be able to tell the two apart without a second query.
+   */
+  slowest: Array<{ tool: string; p95Ms: number; samples: number; calls: number }>;
 } {
   const values = Array.from(counters.values());
   const totals = values.reduce(
@@ -501,5 +509,14 @@ export function executionStats(): {
         ([, depth]) => depth > 0,
       ),
     ),
+    slowest: Array.from(durationSamples, ([name, samples]) => ({
+      tool: name,
+      p95Ms: percentile(samples, 95) ?? 0,
+      samples: samples.length,
+      calls: counters.get(name)?.calls ?? 0,
+    }))
+      .filter((entry) => entry.samples >= 3)
+      .sort((a, b) => b.p95Ms - a.p95Ms)
+      .slice(0, 5),
   };
 }
