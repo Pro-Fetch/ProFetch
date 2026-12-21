@@ -56,6 +56,18 @@ yiqildi (exit N / signal X)` chiqaradi — keyingi qizil run o'zini aytadi. Ikka
 
 ### Fixed
 
+- **CI'dagi ~3 daqiqalik qizillikning sababi — ishlab chiqarish auditiga tushgan yangi zarbalar.**
+  `npm audit --omit=dev --audit-level=high` 9 advisory qaytardi: **`ws` ≤ 8.23.0 (high, bevosita
+  bog'liqligimiz — avtomatik pong javoblari orqali xotira tugatish DoS)**, `cross-spawn` (critical),
+  `hono` (moderate, MCP SDK orqali), `semver` (moderate) va cheerio zanjiri. `package.json`'dagi
+  `ws: ^8.18.0` oralig'i tuzatilgan versiyani allaqachon ruxsat etgandi, shuning uchun
+  **manifest o'zgarmadi — faqat lockfile yangilandi**: ws 8.22.0 → **8.23.4**, hono 4.13.13 →
+  **4.13.27**, semver 7.8.5 → **7.8.6**, cross-spawn → **7.1.2**, cheerio → 1.2.0. `--force`
+  ishlatilmadi (u major sakrash kiritar edi); qolgan **4 moderate** (cheerio → css-select →
+  css-what) `--audit-level=high` darvozasidan pastda qoldi va yashirilmadi.
+  Tekshirildi: `npm audit --omit=dev --audit-level=high` exit 0, va to'liq `npm run check` yangi
+  versiyalar bilan yashil (136 fayl / 2139 test; cheerio ishlatadigan ekstraksiya testlari shu
+  jamoa ichida).
 - **Test darvozasi "hammasi o'tdi, lekin jarayon yiqildi" holatini qizil deb yopib qo'yardi.**
   Node 22/24'da vitest ba'zan **barcha fayllar va testlar tugagach** worker teardown aborti bilan
   nomuto'g'ri exit qaytaradi; `run-tests.mjs` 3 marta qayta urinishga majburlab, oxirida
