@@ -60,8 +60,12 @@ function hostGate(host: string): Semaphore {
  * a slow or hostile caller holds for the length of a download is a queue the caller controls, which is
  * the difference between a limit and a denial of service. The exposure that matters, bytes per stream, is
  * bounded per call site instead — `downloadToFile` carries a 512 MB default (`http-client.ts:699`),
- * `pro_fetch_stream_fetch` passes `maxBytes` (default 2048, `stream_fetch.ts:28`), and no tool hands the
- * model more than the 30 000 characters `format.ts` allows.
+ * `pro_fetch_stream_fetch` passes `maxBytes` (default 2048, `stream_fetch.ts:28`). The answer text is
+ * NOT uniformly capped: `MAX_JSON_CHARS` (30 000) shrinks `jsonBlock` payloads only, while `result()`
+ * returns what the handler built — measured at **59 008 characters** from a single
+ * `pro_fetch_readability_extract` call on 2026-11-28. Writing "30 000 characters, every tool" here would
+ * be the kind of claim this file exists to avoid; the uniform ceiling is a separate change with its own
+ * measurement and marker.
  *
  * Stated as a number rather than as a claim: nothing in this file limits how many response bodies may be
  * open at once, and nothing in this repository has measured what that costs. If it is ever bounded, the

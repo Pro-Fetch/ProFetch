@@ -187,7 +187,10 @@ to deeply equal []` bilan yiqildi, so'ng u fayl chiqarib tashlandi.
     ushlab turish yo `Response` obyektini almashtirishni (`url`/`redirected`/`type` yo'qoladi) yo
     undici interceptorini talab qiladi, sekin mijozga slotni ushlab turishga ruxsat berish esa limit
     emas, DoS. Per-stream hajm chegarasi boshqa joyda: `downloadToFile` 512 MB, `stream_fetch`
-    `maxBytes`, `format.ts` 30 000 belgi.
+    `maxBytes`. Bu yozuv dastlab "`format.ts` 30 000 belgi"ni ham qo'shgan edi — o'lchash uni rad etdi:
+    ceiling `jsonBlock`ga qo'llanadi, `result()` yo'lida esa bitta `pro_fetch_readability_extract`
+    javobi **59 008 belgi** bo'ldi (2026-11-28). Matn javoblariga yagona chegara — alohida o'lchov va
+    belgi talab qiladigan o'zgarish, shuning uchun bu yerda qilinmagan deb yozildi.
 - **Brauzer paketi sxemalari kodga mos keltirildi.** Kategoriya lug'ati 42 ta `pro_browser_*` sxemasiga
   tarmoq o'qimaydigan kalitlarni (masalan `url`) ulab berardi; aksincha, o'qilgan kalitlar hech joyda
   e'lon qilinmagan: `browser_wait` `input.state`ni, `browser_extract_after_action` `input.attribute`ni,
