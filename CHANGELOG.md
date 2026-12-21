@@ -12,9 +12,14 @@ versiya semver bo'yicha.
   yonish nuqsoni bor: ular pasayishdan asraydi, siljishdan yo'q. O'lchangan haqiqat (v8, to'liq
   suite — 136 fayl / 2139 test): **statements 77.9 / branches 74.4 / functions 75.8 / lines 77.9**.
   Ya'ni functions bo'sag'asi bugungi holatdan 31 punkt pastda — uni pasaytirsa ham, o'stirsa ham
-  hech kim sezmays. Ratchet buni teskaris qiladi: yozilgan son = o'lchangan son, ikkala tomonga ham
-  (tushsa xato, oshsa `coverage:sync` bilan yozib qo'yish talab qilinadi). Shuning uchun
+  hech kim sezmays. Ratchet buni yo'nalishli qiladi: yozilgandan **0.5 punktdan ko'p pastga tushsa
+  xato**, yuqorisi o'tadi va qayta yozishga chaqiruvchi note chiqadi. Dastlabki versiya ikkala
+  tomonga tenglik talab qilib, birinchi kunda o'zini buzdi: yozuv Windows'da o'lchangan, Linux CI jobi
+  esa platformaga bog'liq skip'lar tufayli bir necha punkt farq qildi (run #205). Shuning uchun
   `json-summary` reporteri qo'shildi va CI coverage jobiga `coverage:check` qadami ulandi.
+- **`executionStats().slowest`** — eng sekin 5 tool p95 bo'yicha, `samples` va `calls` bilan.
+  `byTool` 771 qatorli jadval va "nima sekin" degan savolga javob uchun uni chaqiruvchi tomonda
+  saralash kerak edi.
 - **`scripts/ci-step.mjs` — qadam yiqilganda nomini annotatsiyaga yozadi.** Ikki run ~3 daqiqada
   qizil bo'ldi, annotatsiyalarda esa "qaysi qadam" yo'q edi: Actions logini o'qish uchun turgan
   sessiya kerak, check-run annotatsiyasi uchun kerak emas. Endi qadam `::error title=<step>::qadam
