@@ -147,7 +147,10 @@ jobs:
             # `printf` because BSD `sed` (the macOS runners) does not understand `\x1b`.
             ESC=$(printf '\033')
             sed "s/${ESC}\[[0-9;]*m//g; s/\r//g" /tmp/vitest.log > /tmp/vitest.clean.log
-            grep -E '^( ❯| ×| ✗|FAIL|⎯ Failed)' /tmp/vitest.clean.log | head -20 | while IFS= read -r line; do
+            # Vitest indents a nested test name by up to six spaces (`   × browser use > keeps a session`),
+            # and the first version of this pattern allowed exactly one — so the file was named and the
+            # failing tests inside it were not, which is the half-answer.
+            grep -E '^[[:space:]]*(×|✗|❯|FAIL|⎯ Failed)' /tmp/vitest.clean.log | head -24 | while IFS= read -r line; do
               printf '::error::%s\n' "$(echo "$line" | tr '%\r' '  ' | cut -c1-240)"
             done
             # The runner prints its verdict and then every reason as a `- ` bullet. Taking everything from

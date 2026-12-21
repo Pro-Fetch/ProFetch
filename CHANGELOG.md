@@ -85,6 +85,14 @@ yiqildi (exit N / signal X)` chiqaradi — keyingi qizil run o'zini aytadi. Ikka
   qizil, imzasiz exit hamon qizil. Yolda topilgan xato: `run-tests.mjs` funksiyani chaqirar, lekin
   modildan faqat `evaluateSummary`ni import qilgandi — `node --check` buni ushlamas, lekin darvoza
   tushunarsiz holatda ReferenceError bilan yonardi.
+- **`tests/browser-use-session.test.ts` ning budgeti o'z izohidagi raqamdan past edi (180 000 ms).**
+  Izoh "to'liq parallel run'da ~184 s" deb yozgan — budget kuzatilgan eng sekin holdan pastga
+  qo'yilgandi. CI o'lchovlari: macOS **126 335 ms**, Windows **197 074 ms** (Linux yashil) — aynan
+  shu uch qizil jobning sababi edi (`- 1 test file(s) failed`, ammo yiqilgan test nomi annotatsiyada
+  yo'q edi, chunki qidiruv `×` qatorini faqat bitta bo'shliq bilan kutardi, vitest ichki test
+  nomlarini 3-6 bo'shliq bilan chiqaradi). Budget **420 000 ms** ga ko'tarildi (eng sekin kuzatilgan
+  holdan ancha yuqori, baribir chegarali) va annotatsiya qidiruvi kengaytirildi. Lokal qayta
+  tekshirildi: 15/15 yashil.
 - **E'lonlanmagan skip'lar CI'ni qizil qilayotgan edi (macOS/Windows joblari).** Qolgan uch muvaffaqiyatsiz
   jobning annotatsiyasi `TEST_RUN_FAIL` edi, ammo `only N of M` yoki `×` qatori yo'q — demak fayllar
   yo'qolmagan, testlar yiqilmagan. Sabab: tarmoqqa bog'liq bloklar `describe.skipIf` bilan skip qilsa-da

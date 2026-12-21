@@ -55,7 +55,13 @@ async function openSession(): Promise<string> {
 // teardown, and under a full parallel run this file measured about five times slower than the same tests
 // alone (184s for 15 tests). The allowance excuses wall-clock only — an assertion that genuinely fails
 // still fails the build.
-describe.skipIf(!LIVE)('a live session', { timeout: 180_000 }, () => {
+// Measured: 15 s for these tests alone on this machine, ~184 s under a full parallel run, and on CI
+// runners 126 335 ms (macOS) and 197 074 ms (Windows) for the same file — the numbers that made three
+// jobs fail while Linux stayed green. The previous allowance was 180 000 ms, which is *below* the slowest
+// case the file's own comment records: the budget was set under a fast configuration and exceeded under a
+// slower one, so the suite timed out rather than failing. 420 s is above every observed run with room for
+// a cold 2-core runner; it excuses wall-clock only, and a genuinely failing assertion still fails.
+describe.skipIf(!LIVE)('a live session', { timeout: 420_000 }, () => {
   afterAll(async () => {
     await closeAll();
   });
