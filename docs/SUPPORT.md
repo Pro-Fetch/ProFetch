@@ -69,3 +69,25 @@ Drayver probesi va `node:sqlite` moslashuvidan so'ng Node 22.13.1'da lokal to'li
   `RemoveEnvironmentCleanupHook` abortidan farq qiladi — **bir xil degan xulosa qilinmagan**.
 - `tesseract.js`ning haqiqiy OCR ishga tushishi (til ma'lumotlari yuklanadi; bu sahifa faqat
   modul yuklanishini o'lchadi).
+
+## 6. Ma'lum advisorylar (yuqoriga bog'liq, qasddan qoldirilgan)
+
+`npm audit --omit=dev --audit-level=high` **exit 0** — ya'ni ishlab chiqarish darvozasi yashil.
+Qolgan 4 ta **moderate** bitta zanjirda:
+
+| Paket            | O'rnatilgan | Zarar dorasi                           | Tuzatilgan       |
+| ---------------- | ----------- | -------------------------------------- | ---------------- |
+| `cheerio`        | 1.2.0       | (transitiv orqali)                     | — (oxirgi reliz) |
+| `cheerio-select` | 2.1.0       | `css-what ^6.1.0`, `css-select ^5.1.0` | — (oxirgi 2.1.0) |
+| `css-select`     | 5.2.2       | 7.0.0 kerak                            | 7.0.0 (major)    |
+| `css-what`       | 6.2.2       | ≥ 8.1.0                                | 8.1.0 (major)    |
+
+Nima uchun `npm audit fix --force` ishlatilmadi: `cheerio`ning oxirgi relizi ham `css-select ^5`
+ustida qurilgan, `css-select` 5 esa `css-what` 6 API'siga mos yozilgan — `overrides` bilan `css-what`
+8'ni majburan qo'yish selector parserini sinab ko'rmagan holda buzadi. Bu registrda esa
+`pro_fetch_css_select`, `html_to_markdown`, `readability_extract` va boshqa bir qancha tool shu
+yo'lga tayanadi. **Bekor qilish narxi darvoza rangidan yuqori**, shuning uchun kutilmoqda.
+
+Qachon tekshirish kerak: `npm view cheerio-select dependencies` ichida `css-select` `^7` bo'lsa yoki
+`npm view cheerio dependencies` to'g'ridan-to'g'ri `css-select ^7`ni olasa — shunda oddiy
+`npm audit fix` kifoya qiladi.
