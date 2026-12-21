@@ -139,21 +139,27 @@ jobs:
           code=${PIPESTATUS[0]}
           if [ "$code" -ne 0 ]; then
             echo "::error::npm test exited $code on $(uname -s), Node $(node --version)"
-            grep -E '^ *(×|✗|FAIL)' /tmp/vitest.log | head -20 | while IFS= read -r line; do
-              printf '::error::%s\n' "$(echo "$line" | sed 's/[%\r]/ /g' | cut -c1-240)"
+            # ANSI first, always. The anchored patterns below missed the verdict line on macOS twice in a
+            # row and produced exactly the empty annotations they were written to prevent: vitest colours
+            # its output when the runner hands it a TTY-ish pipe, so the line is
+            # `\x1b[31mTEST_RUN_FAIL\x1b[39m`, not `^TEST_RUN_FAIL`.
+            # `\x1b[31mTEST_RUN_FAIL\x1b[39m`, not `^TEST_RUN_FAIL`. The escape byte is built with
+            # `printf` because BSD `sed` (the macOS runners) does not understand `\x1b`.
+            ESC=$(printf '\033')
+            sed "s/${ESC}\[[0-9;]*m//g; s/\r//g" /tmp/vitest.log > /tmp/vitest.clean.log
+            grep -E '^( ❯| ×| ✗|FAIL|⎯ Failed)' /tmp/vitest.clean.log | head -20 | while IFS= read -r line; do
+              printf '::error::%s\n' "$(echo "$line" | tr '%\r' '  ' | cut -c1-240)"
             done
             # The runner prints its verdict and then every reason as a `- ` bullet. Taking everything from
-            # that verdict line to the end is wording-independent: an earlier version grepped for specific
-            # phrases and produced empty annotations three times in a row, which left "npm test exited 1"
-            # as the only thing a person without Actions log access could read. 20 lines is enough for the
-            # bullet list plus the exit/attempts summary; it is not a log dump.
-            sed -n '/^TEST_RUN_FAIL\|^TEST_RUN_INCONCLUSIVE/,$p' /tmp/vitest.log | head -20 | while IFS= read -r line; do
-              printf '::error::%s\n' "$(echo "$line" | sed 's/[%\r]/ /g' | cut -c1-240)"
+            # that verdict line to the end is wording-independent; 20 lines covers the bullet list plus the
+            # exit/attempts summary, and is not a log dump.
+            sed -n '/^TEST_RUN_FAIL/,/^$/p;/^TEST_RUN_INCONCLUSIVE/,/^$/p' /tmp/vitest.clean.log | head -20 | while IFS= read -r line; do
+              printf '::error::%s\n' "$(echo "$line" | tr '%\r' '  ' | cut -c1-240)"
             done
             # If the runner never reached its own verdict, the tail of the output is the only evidence.
-            if ! grep -q '^TEST_RUN_' /tmp/vitest.log; then
-              tail -12 /tmp/vitest.log | while IFS= read -r line; do
-                printf '::error::(no verdict) %s\n' "$(echo "$line" | sed 's/[%\r]/ /g' | cut -c1-240)"
+            if ! grep -q '^TEST_RUN_' /tmp/vitest.clean.log; then
+              tail -14 /tmp/vitest.clean.log | while IFS= read -r line; do
+                printf '::error::(no verdict) %s\n' "$(echo "$line" | tr '%\r' '  ' | cut -c1-240)"
               done
             fi
           fi

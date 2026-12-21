@@ -102,6 +102,13 @@ to deeply equal []` bilan yiqildi, so'ng u fayl chiqarib tashlandi.
   bo'yicha ajratardi va uch marta bo'sh qaytdi. Endi verdict satridan oxirigacha (20 qator), agar verdict
   umuman bo'lmasa logning 12 qatori `(no verdict)` bilan annotatsiya qilinadi. Ikkala yo'l lokal
   tekshirildi: bitta fayl bilan ishga tushirilganda to'liq bullet ro'yxati chiqdi.
+  - Keyingi run yana yonib qoldi va sabab tushunarli: qidiruv `^TEST_RUN_FAIL` deb bog'langan edi,
+    vitest esa ANSI bilan `\033[31mTEST_RUN_FAIL\033[39m` chiqaradi — anchor hech qachon
+    moslashmagan. Xuddi shu xato bir necha soat oldin "fayllarni nomlash"da ham bo'lgan edi, demak
+    bu sinfni butun log bo'yicha bir marta hal qilish kerak: avval ANSI o'chiriladi
+    (`ESC=$(printf '\033')` — BSD `sed` `\x1b`ni tushunmaydi, macOS runnerlari shu sababli
+    sinadi), keyin qidiriladi. Ikkala holat (ANSI'li logda verdict chiqishi, verdict bo'lmasa
+    `(no verdict)` qatorlari) lokal tekshirildi.
 - **CI qizilligining haqiqiy sababi topildi: Node 22.13.1'da `better-sqlite3` birinchi SO'ROVDA
   segfault qiladi.** 9-noyabrdan beri har yugurishda 6 ta test fayli yo'qolardi (`126 of 132`,
   `2003 of 2115`) — Linux, Windows va macOS'da bir xil sonlar, Node 24 joblari esa yashil. Lokalda
