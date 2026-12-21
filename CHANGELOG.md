@@ -7,6 +7,21 @@ versiya semver bo'yicha.
 
 ### Added
 
+- **`docs/SUPPORT.md` — o'lchangan Node × addon matritsasi.** Windows x64, Node 24.21 va 22.13.1
+  (CI'dagi quyi chegara) da har bir majburiy bo'lmagan addon alohida jarayonda sinondi:
+  `better-sqlite3` — 24'da OK, 22.13.1'da `require` OK lekin **birinchi so'rovda exit 3221225477
+  (0xC0000005)**; `node:sqlite` FTS5 — 24'da bor, 22.13.1'da **`no such module: fts5`**;
+  `sharp` (93 bayt PNG), `@napi-rs/canvas` (116 bayt), `tesseract.js`, Playwright — **ikkala Node'da
+  ham ishlaydi**. Shu o'lchov tufayli boshqa addonlar uchun probe YOZILMADI: muammo ko'rsatilmagan
+  narsaga davo yozish edi.
+- **Diagnostika endi drayver tanlovini aytadi.** `pro_admin_diagnostics` va `pro_health_check`
+  javobiga `sqlite: {driver, fts5}` qo'shildi — server qaysi yo'lga tushgani foydalanuvchi so'rovsiz
+  ko'rinishi kerak. Shu yerda yana bir drift tuzatildi: `health_check` `configuredConcurrency`da
+  32/8/32/4 deb yozardi, kodning haqiqiy defaultlari esa 64/16/64/8 (`execution-engine.ts`,
+  `network-gate.ts`da o'qildi) — sog'lik hisoboti kod bilan kelishmasligi hisobotsizidan yomonroq.
+- **`scripts/vitest-summary.d.mts`** — test darvoza qarorini qaytaruvchi modul endi tiplangan; bu
+  `operator-policy-regressions.test.ts`dagi bitta untyped-import qarzini ham olib tashladi
+  (type-debt 91/30 → **90/29**).
 - **GTFS toifasi — 10 ta tool.** `pro_gtfs_load`, `pro_gtfs_feeds`, `pro_gtfs_stops`,
   `pro_gtfs_validate`, `pro_gtfs_routes`, `pro_gtfs_trip`, `pro_gtfs_service_dates`,
   `pro_gtfs_arrivals`, `pro_gtfs_journey`, `pro_gtfs_shapes`. Feed bir marta SQLite'ga o'qiladi, keyingi
@@ -28,6 +43,18 @@ versiya semver bo'yicha.
 
 ### Fixed
 
+- **Test darvozasi "hammasi o'tdi, lekin jarayon yiqildi" holatini qizil deb yopib qo'yardi.**
+  Node 22/24'da vitest ba'zan **barcha fayllar va testlar tugagach** worker teardown aborti bilan
+  nomuto'g'ri exit qaytaradi; `run-tests.mjs` 3 marta qayta urinishga majburlab, oxirida
+  `TEST_RUN_INCONCLUSIVE` bilan chiqardi — noyabr ketma-ketligidagi qolgan qizil joblar aynan shu
+  (annotatsiyalarda `only N of M` qatori yo'q, ya'ni hech narsa tushib qolmagan). Endi
+  `teardownFaultVerdict` faqat **uch shart birga kelganda** yashil deydi: `failures` bo'sh (bu
+  tugallanlik tekshiruvlarini ham o'z ichiga oladi), chiqishda ma'lum abort imzosi bor, va vitest
+  yakuniy xulosani chiqargan. Holat nomlanadi (`TEST_RUN_PASS_WITH_TEARDOWN_FAULT`) va CI'ga
+  `::warning::` tushadi — yashirin emas. 6 ta test ikkala yo'nalishni qo'yadi: truncated run hamon
+  qizil, imzasiz exit hamon qizil. Yolda topilgan xato: `run-tests.mjs` funksiyani chaqirar, lekin
+  modildan faqat `evaluateSummary`ni import qilgandi — `node --check` buni ushlamas, lekin darvoza
+  tushunarsiz holatda ReferenceError bilan yonardi.
 - **CI qizilligining haqiqiy sababi topildi: Node 22.13.1'da `better-sqlite3` birinchi SO'ROVDA
   segfault qiladi.** 9-noyabrdan beri har yugurishda 6 ta test fayli yo'qolardi (`126 of 132`,
   `2003 of 2115`) — Linux, Windows va macOS'da bir xil sonlar, Node 24 joblari esa yashil. Lokalda
