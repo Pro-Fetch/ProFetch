@@ -3,6 +3,7 @@ import '../src/loader.js';
 import { dispatch } from '../src/core/tool.js';
 import type { ToolResult } from '../src/core/types.js';
 import { hostReachable, skipIfUnreachable } from './helpers/liveGate.js';
+import { skipBlockWithout } from './helpers/env-guard.js';
 
 const text = (r: ToolResult): string =>
   (r.content ?? [])
@@ -22,9 +23,20 @@ const text = (r: ToolResult): string =>
 // Each probe names the host its suite actually talks to. A run once resolved `api.github.com` and then
 // failed on `codeload.github.com`, which is where a clone is downloaded from — one host answering is
 // not evidence that another will.
+const FILE = 'tests/provider-failures.test.ts';
 const githubReachable =
   (await hostReachable('https://api.github.com/zen')) && (await hostReachable('https://codeload.github.com/'));
 const webReachable = await hostReachable('https://example.com/');
+// The blocks below skip on these two probes, so the skip is declared: an undeclared skip is a failure to
+// `scripts/run-tests.mjs` on purpose (a suite where half the assertions never ran must not report a pass),
+// and a host without egress to these providers is a machine fact, not a product one.
+skipBlockWithout(FILE, 'network', 'example.com javob bermadi (jobs-search suita uchun)', webReachable);
+skipBlockWithout(
+  FILE,
+  'network',
+  'api.github.com/codeload.github.com javob bermadi (clone suita uchun)',
+  githubReachable,
+);
 
 describe.skipIf(!webReachable)('a provider switch is always explained', () => {
   it('names the provider that answered and never reduces a block to a hop count', async (ctx) => {
@@ -34,7 +46,7 @@ describe.skipIf(!webReachable)('a provider switch is always explained', () => {
     // to fall back and a different reason to report. Either way the answer names its source.
     const result = await dispatch('pro_fetch_jobs_search', { query: 'nodejs', limit: 3 });
     // A successful tool result leaves `isError` undefined, not false.
-    if (skipIfUnreachable(ctx.skip, text(result), 'remoteok.com / remotive.com unreachable')) return;
+    if (skipIfUnreachable(ctx.skip, text(result), 'remoteok.com / remotive.com unreachable', FILE)) return;
     expect(result.isError, text(result)).not.toBe(true);
     const body = text(result);
     // Which provider answers depends on what Remote OK is doing right now — it has answered this query
@@ -57,14 +69,14 @@ describe.skipIf(!githubReachable)('a repository without `main` still downloads',
     // octocat/Hello-World defaults to `master`. Asking for `main` only used to fail it with a 404
     // that read as "repository not found".
     const result = await dispatch('pro_gh_repo_full_clone', { owner: 'octocat', repo: 'Hello-World' });
-    if (skipIfUnreachable(ctx.skip, text(result), 'codeload.github.com unreachable')) return;
+    if (skipIfUnreachable(ctx.skip, text(result), 'codeload.github.com unreachable', FILE)) return;
     expect(result.isError).toBeFalsy();
     expect(text(result)).toMatch(/\(master\)/);
   }, 90_000);
 
   it('names the tried branches instead of reporting a bare 404', async (ctx) => {
     const result = await dispatch('pro_gh_repo_full_clone', { owner: 'nodejs', repo: 'no-such-repo-xyz' });
-    if (skipIfUnreachable(ctx.skip, text(result), 'codeload.github.com unreachable')) return;
+    if (skipIfUnreachable(ctx.skip, text(result), 'codeload.github.com unreachable', FILE)) return;
     expect(result.isError).toBe(true);
     expect(text(result)).toMatch(/sinab ko‘rildi/);
     expect(text(result)).not.toMatch(/Download HTTP 404/);
@@ -74,7 +86,7 @@ describe.skipIf(!githubReachable)('a repository without `main` still downloads',
     const result = await dispatch('pro_gh_repo_full_clone', { owner: 'nodejs', repo: 'node', ref: 'nope' });
     // Without this line the case passed on a DNS error, because a network message happens to contain the
     // word `nope` and not the word `master`. An assertion a network outage satisfies is not an assertion.
-    if (skipIfUnreachable(ctx.skip, text(result), 'codeload.github.com unreachable')) return;
+    if (skipIfUnreachable(ctx.skip, text(result), 'codeload.github.com unreachable', FILE)) return;
     expect(result.isError).toBe(true);
     // Only the requested ref was tried — the fallback applies to the default, not to an override.
     expect(text(result)).toMatch(/nope/);

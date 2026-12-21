@@ -14,6 +14,7 @@ import { tmpdir } from 'node:os';
 import { describe, it, expect } from 'vitest';
 
 import { hostReachable, isConnectivityFailure, skipIfUnreachable } from './helpers/liveGate.js';
+import { skipBlockWithout } from './helpers/env-guard.js';
 
 describe('isConnectivityFailure', () => {
   it('recognises a host that could not be reached', () => {
@@ -128,6 +129,14 @@ describe('a certificate refusal is an environment failure, not a product failure
 describe('hostReachable against an untrusted certificate', () => {
   const openssl = spawnSync('openssl', ['version'], { encoding: 'utf8' });
   const canMakeCert = openssl.status === 0;
+  // Declared because the block below skips on it: a runner without OpenSSL must show a skip with a
+  // reason, not a missing test.
+  skipBlockWithout(
+    'tests/live-gate.test.ts',
+    'openssl',
+    'openssl topilmadi — o’zini-o’zi sertifikat yaratib bo’lmadi, jonli TLS sinovi o’tkazilmadi',
+    canMakeCert,
+  );
   const original = process.env.NODE_TLS_REJECT_UNAUTHORIZED;
 
   it.skipIf(!canMakeCert)('is false when the handshake completes and the chain is refused', async () => {

@@ -4,6 +4,7 @@ import { allTools, dispatch } from '../src/core/tool.js';
 import { isToolVisibleInProfile } from '../src/core/profile.js';
 import { getReceipt } from '../src/core/evidence-store.js';
 import { hostReachable } from './helpers/liveGate.js';
+import { declareEnvSkip } from './helpers/env-guard.js';
 import type { ToolResult } from '../src/core/types.js';
 
 /**
@@ -52,9 +53,17 @@ describe('the digest commits to the document, not to how it was carried', () => 
   });
 
   it('refuses to seal a block page as if it were the source', async (ctx) => {
-    if (!(await hostReachable('https://www.researchgate.net/'))) return ctx.skip('researchgate.net unreachable');
+    if (!(await hostReachable('https://www.researchgate.net/'))) {
+      declareEnvSkip('tests/evidence.test.ts', 'network', 'researchgate.net unreachable');
+      return ctx.skip('researchgate.net unreachable');
+    }
     const result = await dispatch('pro_evidence_seal', { url: 'https://www.researchgate.net/' });
-    if (!result.isError) return ctx.skip('researchgate.net hozir blok qilmadi — bu hostning siyosati, bizniki emas');
+    if (!result.isError) {
+      // The host changed its mind about blocking an unknown client. That is its policy, not a
+      // regression in ours, but it is still a test that did not run — so it is declared.
+      declareEnvSkip('tests/evidence.test.ts', 'host-policy', 'researchgate.net hozir blok qilmadi');
+      return ctx.skip('researchgate.net hozir blok qilmadi — bu hostning siyosati, bizniki emas');
+    }
     expect(textOf(result)).toContain('blok sahifasi');
   }, 30_000);
 });

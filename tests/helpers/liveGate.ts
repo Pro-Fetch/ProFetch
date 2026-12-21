@@ -88,10 +88,19 @@ export function isTlsTrustFailure(text: string): boolean {
 
 export type SkipFn = (() => void) | ((reason: string) => void);
 
-/** Skip the running test when the answer says the network, not the code, is at fault. */
-export function skipIfUnreachable(skip: SkipFn | undefined, text: string, what: string): boolean {
+/**
+ * Skip the running test when the answer says the network, not the code, is at fault.
+ *
+ * `file` makes the skip a DECLARED one. The runner treats an undeclared skip as a failure — that rule is
+ * what catches a suite where a third of the assertions never ran — so a helper that skips silently turns
+ * a machine without network into a red build that never says why. Measured consequence: three CI jobs
+ * failed on `TEST_RUN_FAIL` whose only cause was skips made here and in `describe.skipIf` without an
+ * `ENV_SKIP` line.
+ */
+export function skipIfUnreachable(skip: SkipFn | undefined, text: string, what: string, file = ''): boolean {
   if (!isConnectivityFailure(text)) return false;
   console.log(`${isTlsTrustFailure(text) ? 'SKIPPED (tls trust)' : 'SKIPPED (connectivity)'}: ${what}`);
+  if (file) console.log(`ENV_SKIP file=${file} capability=network reason=${what}`);
   if (skip) skip();
   return true;
 }

@@ -12,6 +12,7 @@ import { htmlInsteadOfJson, isDatasetId, parseReference, soqlIdentifier } from '
 import { emptyAggregateNote } from '../src/tools/opendata/count.js';
 import type { ToolResult } from '../src/core/types.js';
 import { hostReachable } from './helpers/liveGate.js';
+import { declareEnvSkip, skipBlockWithout } from './helpers/env-guard.js';
 
 function payload(result: ToolResult): Record<string, never> {
   const text = (result.content ?? [])
@@ -132,8 +133,15 @@ async function liveAnswer(
  * network fact, and reporting that as a test failure is what made the build lie about itself.
  */
 const portalReachable = await hostReachable('https://api.us.socrata.com/api/catalog/v1?limit=1&q=traffic');
-if (!portalReachable)
-  console.warn('LIVE SKIPPED: Socrata catalog endpointga yetib borilmadi (tarmoq), mahsulot xatosi emas.');
+// Declared, not just logged: the live blocks below skip on this probe, and `scripts/run-tests.mjs` counts
+// an undeclared skip as a failure — which is how a runner without egress to the portal produced
+// `TEST_RUN_FAIL` with nothing to point at.
+skipBlockWithout(
+  'tests/opendata-socrata.test.ts',
+  'network',
+  'api.us.socrata.com catalog endpointiga yetib borilmadi (tarmoq), mahsulot xatosi emas',
+  portalReachable,
+);
 
 describe('dataset references', () => {
   it('accepts an id, a permalink and a SODA URL alike', () => {
@@ -386,6 +394,11 @@ describe.skipIf(!portalReachable)('live: rows through SODA', () => {
     const error = data.error as unknown as string | undefined;
     if (typeof error === 'string' && error.includes('domen topilmadi')) {
       // The catalog did not resolve the id on this call. Third-party availability, reported by name.
+      declareEnvSkip(
+        'tests/opendata-socrata.test.ts',
+        'network',
+        'Socrata portal dataset domenni qaytarmadi (eax3-qev8)',
+      );
       context.skip();
       return;
     }

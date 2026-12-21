@@ -85,6 +85,23 @@ yiqildi (exit N / signal X)` chiqaradi — keyingi qizil run o'zini aytadi. Ikka
   qizil, imzasiz exit hamon qizil. Yolda topilgan xato: `run-tests.mjs` funksiyani chaqirar, lekin
   modildan faqat `evaluateSummary`ni import qilgandi — `node --check` buni ushlamas, lekin darvoza
   tushunarsiz holatda ReferenceError bilan yonardi.
+- **E'lonlanmagan skip'lar CI'ni qizil qilayotgan edi (macOS/Windows joblari).** Qolgan uch muvaffaqiyatsiz
+  jobning annotatsiyasi `TEST_RUN_FAIL` edi, ammo `only N of M` yoki `×` qatori yo'q — demak fayllar
+  yo'qolmagan, testlar yiqilmagan. Sabab: tarmoqqa bog'liq bloklar `describe.skipIf` bilan skip qilsa-da
+  `ENV_SKIP` e'lonini chiqarmaydi, runner esa e'lonlanmagan skipni ataylab xato deb hisoblaydi.
+  Tuzatilgan joylar: `opendata-socrata` (portal probe `LIVE SKIPPED` matnini yozar edi, runner boshqa
+  qatorni qidiradi), `provider-failures` (ikkita gate + to'rtta in-test skip), `tls-probe` (ikki
+  `context.skip()`), `evidence` (host yetib barmasa va host bu safar bloklamasa), `live-gate` (OpenSSL
+  bo'lmasa). `skipIfUnreachable` endi to'rtinchi argument sifatida fayl nomini oladi va haqiqatan skip
+  bo'lgandagina `ENV_SKIP` chiqaradi.
+- **Shu sinfni yopuvchi lint: `tests/skip-declarations.test.ts`.** `skipIf` / `ctx.skip` /
+  `context.skip` ishlata oladigan har bir fayl e'lon yordamchisini import qilishi shart. Lintning o'zi
+  ham tekshirildi: vaqtincha qo'shilgan `describe.skipIf` fayli `expected [ 'tests/zz-lint-probe.test.ts' ]
+to deeply equal []` bilan yiqildi, so'ng u fayl chiqarib tashlandi.
+- **CI'da yiqilgan qadam endi o'zini aytadi.** `Unit tests` qadami verdict satrlarini qidiruv ro'yxati
+  bo'yicha ajratardi va uch marta bo'sh qaytdi. Endi verdict satridan oxirigacha (20 qator), agar verdict
+  umuman bo'lmasa logning 12 qatori `(no verdict)` bilan annotatsiya qilinadi. Ikkala yo'l lokal
+  tekshirildi: bitta fayl bilan ishga tushirilganda to'liq bullet ro'yxati chiqdi.
 - **CI qizilligining haqiqiy sababi topildi: Node 22.13.1'da `better-sqlite3` birinchi SO'ROVDA
   segfault qiladi.** 9-noyabrdan beri har yugurishda 6 ta test fayli yo'qolardi (`126 of 132`,
   `2003 of 2115`) — Linux, Windows va macOS'da bir xil sonlar, Node 24 joblari esa yashil. Lokalda

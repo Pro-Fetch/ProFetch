@@ -11,7 +11,8 @@ import { describe, it, expect } from 'vitest';
 import '../src/loader.js';
 import { dispatch } from '../src/core/tool.js';
 import { daysUntil, hostMatchesPattern, probeTls, sanDnsNames } from '../src/core/tls-probe.js';
-import { isConnectivityFailure } from './helpers/liveGate.js';
+import { hostReachable, isConnectivityFailure } from './helpers/liveGate.js';
+import { declareEnvSkip } from './helpers/env-guard.js';
 
 const text = (result: { content?: Array<{ type: string; text?: string }> }) =>
   (result.content ?? []).map((item) => item.text ?? '').join(' ');
@@ -66,6 +67,11 @@ describe('tls probe against a real host', () => {
     // connectivity monitor. When the host cannot be reached at all the case is skipped by name, and
     // the pure rules above stay strict either way.
     if (!facts.ok && isConnectivityFailure(facts.error ?? '')) {
+      declareEnvSkip(
+        'tests/tls-probe.test.ts',
+        'network',
+        'example.com unreachable — TLS probe needs the live handshake',
+      );
       context.skip();
       return;
     }
@@ -85,6 +91,11 @@ describe('tls probe against a real host', () => {
     const res = await dispatch('pro_fetch_security_tls_audit', { url: 'https://example.com/' });
     const body = text(res);
     if (isConnectivityFailure(body)) {
+      declareEnvSkip(
+        'tests/tls-probe.test.ts',
+        'network',
+        'example.com unreachable — tls_audit needs the live handshake',
+      );
       context.skip();
       return;
     }
